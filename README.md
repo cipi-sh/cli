@@ -236,6 +236,21 @@ Headers, caching, limits, rewrites, `location` blocks of your own: Cipi keeps th
 
 From the API a **subset of nginx's language** is taken: no `access_log` or `error_log` with a path, `include`, `listen`, `server_name`, `*_pass`, certificates; `root` and `alias` only under the app's home. Reverse proxies and redirects are the commands above; the whole language is `cipi nginx edit <app>` on the server.
 
+### HTTP/2 and HTTP/3
+
+```
+cipi-cli nginx http2                        HTTP/2 on or off, and the nginx it runs on
+cipi-cli nginx http2 on                     HTTP/2 for every HTTPS vhost of the server
+cipi-cli nginx http2 off                    Back to HTTP/1.1 over TLS  (-y)
+cipi-cli nginx http3                        HTTP/3 on or off, the vhosts that answer it, 443/udp
+cipi-cli nginx http3 on                     HTTP/3 (QUIC, 443/udp) for every app with a certificate
+cipi-cli nginx http3 off                    The apps answer over TCP only  (-y)
+```
+
+A server Cipi installs answers HTTP/1.1 over TLS, with nginx's HTTP/2 and HTTP/3 code out of reach. Each of the two is one setting for the whole server, off until turned on (Cipi 5.22.0+, cipi/api 1.51+, abilities `firewall-view` / `firewall-manage`). **HTTP/2**: every HTTPS vhost — the apps, the panel, its API. **HTTP/3**: QUIC on 443/udp for every app with a certificate; the server opens the port in its firewall — unless a Zero Trust lock keeps 80/443 closed, which closes it with them — and tells browsers with `Alt-Svc`. The panel and its API stay on TCP, and a firewall in front of the server (the provider's) has to let 443/udp through too.
+
+The server tests nginx before it reloads and puts every file back when nginx refuses or does not open the port. It turns neither on over an nginx that cannot do it or lacks the latest security fixes: the reason is shown as the server said it, and there is no `--force` from here. `status` says where 443/udp stands (`open`, closed with 80/443 by Zero Trust, not filtered, closed), which apps on HTTPS were left out, and whether nginx is patched and updated every night. `--json` prints `protocols` as the API gives it.
+
 ### Page cache
 
 ```
@@ -752,6 +767,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | Optional packages install / remove (`packages install`, `packages remove`), PROVIDES, VERSION and missing in `packages` | 5.14.0 | 1.44+ (`packages-manage`) |
 | Page cache (`cache`), Octane PHP (`octane show|php|restart`), Valkey per app (`valkey`), notification time zone and server name (`notifications settings|timezone|server-name`) | 5.17.0 | 1.47+ (no new ability: `nginx-*`, `php-*`, `services-*`, `notifications-*`) |
 | The page cache in memory (`cache storage`, `cache on --storage`), the WordPress object cache (`cache object`) | 5.20.0 | 1.50+ (no new ability: `nginx-*`, `services-*`) |
+| HTTP/2 and HTTP/3 for the whole server (`nginx http2`, `nginx http3`) | 5.22.0 | 1.51+ (no new ability: `firewall-*`) |
 | The mesh network in `zt` (Tailscale, NetBird: address, peers, node key, locks, warnings) | 5.18.0 | 1.48+ (`zt-view`, no new ability) |
 | Managing the mesh (`zt join`, `zt leave`, `zt lock`, `zt unlock`, `zt ssh`) | 5.18.0 | 1.48+ (`zt-manage`) |
 | Transfers between servers (`sync push`, `sync check`, `sync key`, `sync trust`, `sync untrust`) | 5.18.0 | 1.48+ (`sync-manage`) |
