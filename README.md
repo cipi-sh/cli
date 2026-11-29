@@ -241,15 +241,20 @@ From the API a **subset of nginx's language** is taken: no `access_log` or `erro
 ```
 cipi-cli cache                              Every app: cache on or off, pages kept, space taken
 cipi-cli cache show <app>                   One app: on or off, time kept, pages and bytes now
-cipi-cli cache on <app> [--ttl 10m] [--size 256m] [--exclude '/cart*,/feed'] [--deploy-clear=false]
+cipi-cli cache on <app> [--ttl 10m] [--size 256m] [--storage disk|memory] [--exclude '/cart*,/feed'] [--deploy-clear=false]
 cipi-cli cache off <app>                    Every request runs PHP again; the cached pages are deleted
 cipi-cli cache ttl <app> <time>             How long a page is kept: 30s, 10m, 1h, 7d
+cipi-cli cache storage <app> [memory|disk]  Where the pages are kept: a tmpfs of its own, or the disk (5.20.0+)
 cipi-cli cache exclude <app>                The paths of its own the app never caches
 cipi-cli cache exclude <app> add '/cart*' /feed
 cipi-cli cache exclude <app> remove /feed   --all for none of its own
 cipi-cli cache exclude <app> set '/cart*,/feed'
 cipi-cli cache clear <app>                  Delete the cached pages now
 cipi-cli cache purge <app> <page>...        Delete some pages only: /blog/post/, '/blog/*', a URL of the app (5.18.0+)
+cipi-cli cache object show <app>            WordPress: the object cache — Valkey, keys, reads found, the step left (5.20.0+)
+cipi-cli cache object on <app> [--memory 64mb]
+cipi-cli cache object flush <app>           Empty it
+cipi-cli cache object off <app>             Its lines leave wp-config.php, its Valkey goes
 ```
 
 `cache purge` leaves the rest of the cache warm. A path is that page on every domain and alias of the app, http and https, with its `?utm_…` variants; a trailing `*` is every page under it (quote it); a URL is that page on that domain only. Up to 500 at once (cipi/api 1.48+). From the app's own code: the WordPress plugin [cipi-sh/cache-wp](https://github.com/cipi-sh/cache-wp) and the PHP package [cipi-sh/cache-php](https://github.com/cipi-sh/cache-php).
@@ -259,6 +264,10 @@ The page cache is nginx's: it keeps the page PHP made and answers the next visit
 It is **not OPcache**. OPcache is on already on every Cipi server and keeps PHP's compiled code in memory: PHP no longer parses its files at every request, but it still runs — WordPress boots, loads its plugins, asks the database and builds the same page again for every visitor. With the page cache none of that happens for a page that is kept: it comes back in about a millisecond, and a small server holds a traffic peak that would have filled its PHP pool.
 
 Never cached: anything but GET and HEAD, signed-in visitors (WordPress, WooCommerce carts, PHP and Laravel sessions), an `Authorization` header, `/wp-admin`, `wp-login.php`, `/wp-json`, a query string (tracking parameters apart), and whatever the app marks `private` / `no-cache` or gives a cookie. A Laravel app marks every response `no-cache, private` by default, so it caches only the routes it marks public itself. `X-Cache-Status` in the response says `HIT`, `MISS`, `BYPASS`, `EXPIRED` or `STALE`.
+
+**In memory** (`cache storage <app> memory`, Cipi 5.20.0+, cipi/api 1.50+): a tmpfs of the app's own on the same folder — for a slow or shared disk, where every new page is a write next to the database's. Its size and a quarter more of RAM at most, empty after a reboot; every cache in memory together may take a quarter of the server's RAM, and more is refused with the numbers. A link with tracking parameters only (`?fbclid=…`, `?gclid=…`, `?utm_…`) is one cached copy for all of them, apart from the page without parameters.
+
+**The WordPress object cache** (`cache object`, Cipi 5.20.0+, cipi/api 1.50+, abilities `services-view` / `services-manage`): what the page cache never answers — wp-admin, signed-in visitors, carts — keeps in memory what WordPress would ask MariaDB again at every request. The app gets a Valkey of its own (a memory limit, the least recently used keys evicted, nothing saved to disk) and Cipi writes its `WP_REDIS_*` lines in wp-config.php, as the app's user; in WordPress, install Redis Object Cache and press *Settings → Redis → Enable Object Cache*. No password ever travels through the API.
 
 Cipi empties the cache after every successful deploy and rollback. In a deploy script, a cron or a plugin of your own — on the server, as the app's user:
 
@@ -742,6 +751,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | `.env` order (`apps env order`, `apps env set --order`), paused commit in `deploy status`, `backup profile --exclude-paths`, MySQL in `db engines`, basic auth agent in `apps basicauth status` | 5.13.0 | 1.43+ |
 | Optional packages install / remove (`packages install`, `packages remove`), PROVIDES, VERSION and missing in `packages` | 5.14.0 | 1.44+ (`packages-manage`) |
 | Page cache (`cache`), Octane PHP (`octane show|php|restart`), Valkey per app (`valkey`), notification time zone and server name (`notifications settings|timezone|server-name`) | 5.17.0 | 1.47+ (no new ability: `nginx-*`, `php-*`, `services-*`, `notifications-*`) |
+| The page cache in memory (`cache storage`, `cache on --storage`), the WordPress object cache (`cache object`) | 5.20.0 | 1.50+ (no new ability: `nginx-*`, `services-*`) |
 | The mesh network in `zt` (Tailscale, NetBird: address, peers, node key, locks, warnings) | 5.18.0 | 1.48+ (`zt-view`, no new ability) |
 | Managing the mesh (`zt join`, `zt leave`, `zt lock`, `zt unlock`, `zt ssh`) | 5.18.0 | 1.48+ (`zt-manage`) |
 | Transfers between servers (`sync push`, `sync check`, `sync key`, `sync trust`, `sync untrust`) | 5.18.0 | 1.48+ (`sync-manage`) |
