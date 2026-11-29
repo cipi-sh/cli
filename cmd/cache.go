@@ -36,6 +36,47 @@ type pageCache struct {
 	Suspended    bool     `json:"suspended"`
 	ClearCommand string   `json:"clear_command"`
 	Cleared      *int     `json:"cleared,omitempty"`
+	// Where the pages are kept (Cipi 5.20.0, cipi/api 1.50): disk or memory —
+	// a tmpfs of the app's own — and the RAM every cache in memory may take.
+	Storage  string           `json:"storage,omitempty"`
+	InMemory bool             `json:"in_memory,omitempty"`
+	Memory   *pageCacheMemory `json:"memory,omitempty"`
+}
+
+// pageCacheMemory is the RAM a page cache in memory takes, in MB: its tmpfs,
+// the server's RAM, the share every cache in memory may take together and
+// what the other apps take.
+type pageCacheMemory struct {
+	TmpfsMB      int `json:"tmpfs_mb"`
+	RAMMB        int `json:"ram_mb"`
+	SharePercent int `json:"share_percent"`
+	LimitMB      int `json:"limit_mb"`
+	OthersMB     int `json:"others_mb"`
+}
+
+// The page cache on disk or in memory came with Cipi 5.20.0 and cipi/api 1.50.
+const cacheStorageMinAPI = "1.50.0"
+
+// cacheStorageWord is "memory" or "disk" from what a user may type, or the reason it is neither.
+func cacheStorageWord(s string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "memory", "ram", "tmpfs":
+		return "memory", nil
+	case "disk":
+		return "disk", nil
+	}
+	return "", fmt.Errorf("invalid storage %q: memory or disk", s)
+}
+
+// where says where the pages are kept, for a message.
+func (c pageCache) where() string {
+	switch {
+	case c.Storage == "memory" && c.InMemory:
+		return "in memory"
+	case c.Storage == "memory":
+		return "on disk (memory asked, not mounted)"
+	}
+	return "on disk"
 }
 
 type pageCacheResponse struct {
@@ -170,8 +211,15 @@ func cacheExcludeRemove(now, remove []string) (out, missing []string) {
 // cacheOnBody is what `cache on` sends: only what was given, so the rest
 // stays as the server has it. exclude is the whole list of the app's own
 // paths (empty for none), nil when it was not given.
-func cacheOnBody(ttl, size string, clearOnDeploy *bool, exclude []string) (map[string]interface{}, error) {
+func cacheOnBody(ttl, size string, clearOnDeploy *bool, exclude []string, storage ...string) (map[string]interface{}, error) {
 	body := map[string]interface{}{"enabled": true}
+	if len(storage) > 0 && storage[0] != "" {
+		w, err := cacheStorageWord(storage[0])
+		if err != nil {
+			return nil, err
+		}
+		body["storage"] = w
+	}
 	if ttl != "" {
 		if !validCacheTTL(ttl) {
 			return nil, fmt.Errorf("invalid --ttl %q: a number and s, m, h or d (30s, 10m, 1h, 7d), thirty days at most", ttl)
@@ -226,7 +274,18 @@ func printPageCache(c pageCache) {
 		output.KeyValue(nil, "Kind", kind)
 	}
 	output.KeyValue(nil, "Pages kept", c.TTL+"  (when the app's answer does not say)")
-	output.KeyValue(nil, "Size on disk", fmt.Sprintf("%s of %s — %d page(s)", humanBytes(c.Bytes), c.Size, c.Files))
+	if c.Storage != "" {
+		where := c.where()
+		if c.Storage == "memory" && c.InMemory && c.Memory != nil {
+			where += fmt.Sprintf("  (a tmpfs of %d MB; every cache in memory may take %d MB of the server's %d MB)", c.Memory.TmpfsMB, c.Memory.LimitMB, c.Memory.RAMMB)
+		}
+		output.KeyValue(nil, "Kept", where)
+	}
+	sizeLabel := "Size on disk"
+	if c.Storage == "memory" && c.InMemory {
+		sizeLabel = "Size in memory"
+	}
+	output.KeyValue(nil, sizeLabel, fmt.Sprintf("%s of %s — %d page(s)", humanBytes(c.Bytes), c.Size, c.Files))
 	if c.ClearOnDeploy {
 		output.KeyValue(nil, "After a deploy", "emptied")
 	} else {
@@ -248,7 +307,7 @@ func cacheFail(action string, err error, ability string) error {
 
 var cacheCmd = &cobra.Command{
 	Use:   "cache",
-	Short: "The nginx page cache of an app: on, off, ttl, clear, purge",
+	Short: "The nginx page cache of an app: on, off, ttl, storage, clear, purge — and WordPress's object cache",
 	Long: `The page cache is nginx's: it keeps the page PHP made and answers the next
 visitors with it, without running PHP at all (fastcgi_cache for an app on
 PHP-FPM — Laravel, WordPress, any PHP app; proxy_cache for one on Octane).
@@ -273,10 +332,16 @@ without a deploy, "cipi-cli cache clear <app>" — or, on the server, as the
 app's user: sudo /usr/local/bin/cipi-cache-clear <app>
 
 Requires Cipi 5.17.0+, cipi/api 1.47+ and the nginx-view / nginx-manage
-abilities.
+abilities. On disk or in memory (a tmpfs of the app's own, for a slow or
+shared disk): Cipi 5.20.0+, cipi/api 1.50+. A link with tracking parameters
+only (?fbclid=…, ?gclid=…, ?utm_…) is one copy for all of them.
+
+For WordPress, the object cache next to it — what the page cache never
+answers (wp-admin, carts) on a Valkey of its own: "cipi-cli cache object".
 
   cipi-cli cache
   cipi-cli cache on blog --ttl 10m
+  cipi-cli cache storage blog memory
   cipi-cli cache ttl blog 1h
   cipi-cli cache exclude blog add '/cart*' '/feed'
   cipi-cli cache clear blog
@@ -317,13 +382,19 @@ var cacheListCmd = &cobra.Command{
 			fmt.Println()
 			return nil
 		}
-		t := output.NewTable("APP", "CACHE", "KEPT", "PAGES", "ON DISK")
+		t := output.NewTable("APP", "CACHE", "KEPT", "IN", "PAGES", "SIZE")
 		for _, c := range result.Data.Apps {
 			if !c.Supported || !c.Enabled {
-				t.Row(c.App, c.state(), "—", "—", "—")
+				t.Row(c.App, c.state(), "—", "—", "—", "—")
 				continue
 			}
-			t.Row(c.App, output.Green.Sprint(c.state()), c.TTL, strconv.FormatInt(c.Files, 10), humanBytes(c.Bytes))
+			in := "disk"
+			if c.Storage == "memory" && c.InMemory {
+				in = "memory"
+			} else if c.Storage == "memory" {
+				in = "disk*"
+			}
+			t.Row(c.App, output.Green.Sprint(c.state()), c.TTL, in, strconv.FormatInt(c.Files, 10), humanBytes(c.Bytes))
 		}
 		t.Flush()
 		fmt.Println()
@@ -373,6 +444,7 @@ nginx is tested before it reloads: a refusal changes nothing.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ttl, _ := cmd.Flags().GetString("ttl")
 		size, _ := cmd.Flags().GetString("size")
+		storage, _ := cmd.Flags().GetString("storage")
 		var clearOnDeploy *bool
 		if cmd.Flags().Changed("deploy-clear") {
 			v, _ := cmd.Flags().GetBool("deploy-clear")
@@ -389,7 +461,7 @@ nginx is tested before it reloads: a refusal changes nothing.
 			}
 			exclude = paths
 		}
-		body, err := cacheOnBody(ttl, size, clearOnDeploy, exclude)
+		body, err := cacheOnBody(ttl, size, clearOnDeploy, exclude, storage)
 		if err != nil {
 			output.Error("%s", err)
 			return err
@@ -400,13 +472,17 @@ nginx is tested before it reloads: a refusal changes nothing.
 		}
 		var result pageCacheResponse
 		if err := client.Put(cachePath(args[0], ""), body, &result); err != nil {
+			if storage != "" {
+				output.Error("Failed to turn the page cache on: %s", featureErrorHint(err, cacheStorageMinAPI, "nginx-manage"))
+				return err
+			}
 			return cacheFail("Failed to turn the page cache on", err, "nginx-manage")
 		}
 		if jsonFlag {
 			output.PrintJSON(result)
 			return nil
 		}
-		output.Success("Page cache on for %s — pages kept %s, up to %s on disk", args[0], result.Data.TTL, result.Data.Size)
+		output.Success("Page cache on for %s — pages kept %s, up to %s %s", args[0], result.Data.TTL, result.Data.Size, result.Data.where())
 		if len(result.Data.Exclude) > 0 {
 			output.Info("Never cached, of its own: %s", strings.Join(result.Data.Exclude, "  "))
 		}
@@ -434,6 +510,73 @@ var cacheOffCmd = &cobra.Command{
 			return nil
 		}
 		output.Success("Page cache off for %s — every request runs PHP again", args[0])
+		fmt.Println()
+		return nil
+	},
+}
+
+var cacheStorageCmd = &cobra.Command{
+	Use:   "storage <app> [memory|disk]",
+	Short: "Where the pages are kept: in memory or on disk",
+	Long: `Where the page cache keeps its pages (Cipi 5.20.0+, cipi/api 1.50+).
+
+  disk     the default. A page read often is in RAM already — the kernel
+           keeps it there — so on a fast disk memory gains little.
+  memory   a tmpfs of the app's own on the same folder: for a slow or shared
+           disk (a small VPS, network storage), where every new page is a
+           write next to the database's. The size and a quarter more of RAM
+           at most; empty after a reboot. Every cache in memory together may
+           take a quarter of the server's RAM: more is refused, with the numbers.
+
+The cache has to be on.
+
+  cipi-cli cache storage blog          where it is now
+  cipi-cli cache storage blog memory
+  cipi-cli cache storage blog disk`,
+	Args: cobra.RangeArgs(1, 2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := mustClient()
+		if err != nil {
+			return err
+		}
+		var current pageCacheResponse
+		if err := client.Get(cachePath(args[0], ""), &current); err != nil {
+			return cacheFail("Failed to read the page cache", err, "nginx-view")
+		}
+		if current.Data.Storage == "" {
+			err := errors.New("this server does not say where its pages are: update Cipi and cipi/api on it (sudo cipi self-update && sudo cipi api update)")
+			output.Error("%s", err)
+			return err
+		}
+		if len(args) == 1 {
+			if jsonFlag {
+				output.PrintJSON(current)
+				return nil
+			}
+			output.Info("The page cache of %s is kept %s", args[0], current.Data.where())
+			fmt.Println()
+			return nil
+		}
+		want, err := cacheStorageWord(args[1])
+		if err != nil {
+			output.Error("%s", err)
+			return err
+		}
+		if !current.Data.Enabled {
+			err := errors.New("the page cache of " + args[0] + " is off — turn it on with it: cipi-cli cache on " + args[0] + " --storage " + want)
+			output.Error("%s", err)
+			return err
+		}
+		var result pageCacheResponse
+		if err := client.Put(cachePath(args[0], ""), map[string]interface{}{"enabled": true, "storage": want}, &result); err != nil {
+			output.Error("Failed to set where the pages are kept: %s", featureErrorHint(err, cacheStorageMinAPI, "nginx-manage"))
+			return err
+		}
+		if jsonFlag {
+			output.PrintJSON(result)
+			return nil
+		}
+		output.Success("The page cache of %s is kept %s", args[0], result.Data.where())
 		fmt.Println()
 		return nil
 	},
@@ -658,8 +801,9 @@ func init() {
 	cacheOnCmd.Flags().String("size", "", "The most the cache takes on disk: 16m to 100g (default 256m)")
 	cacheOnCmd.Flags().Bool("deploy-clear", true, "Empty the cache after every deploy and rollback")
 	cacheOnCmd.Flags().String("exclude", "", "The app's own paths never cached, all of them: '/cart*,/feed' (\"\" for none)")
+	cacheOnCmd.Flags().String("storage", "", "Where the pages are kept: disk or memory (Cipi 5.20.0+)")
 	cacheExcludeCmd.Flags().Bool("all", false, "With remove: every path of its own")
 
-	cacheCmd.AddCommand(cacheListCmd, cacheShowCmd, cacheOnCmd, cacheOffCmd, cacheTTLCmd, cacheExcludeCmd, cacheClearCmd)
+	cacheCmd.AddCommand(cacheListCmd, cacheShowCmd, cacheOnCmd, cacheOffCmd, cacheStorageCmd, cacheTTLCmd, cacheExcludeCmd, cacheClearCmd)
 	rootCmd.AddCommand(cacheCmd)
 }
