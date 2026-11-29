@@ -106,9 +106,9 @@ func protocolNginx(n protocolsNginx) (line string, blocked bool) {
 	case "patched":
 		line = version + " — patched"
 	case "vulnerable":
-		line, blocked = version+" — below "+floor+", the release with the latest security fixes: update it first (cipi nginx upgrade, on the server)", true
+		line, blocked = version+" — below "+floor+", the release with the latest security fixes: update it first (sudo cipi nginx upgrade, on the server)", true
 	case "distro":
-		line, blocked = version+" — the Ubuntu archive's build, which the nightly update does not reach: move it first (cipi nginx upgrade, on the server)", true
+		line, blocked = version+" — the Ubuntu archive's build, which the nightly update does not reach: move it first (sudo cipi nginx upgrade, on the server)", true
 	default:
 		line = version
 	}
@@ -174,7 +174,7 @@ func protocolRefusal(err error) []string {
 }
 
 func protocolsUnsupported(name string) error {
-	err := fmt.Errorf("this server does not report %s: update Cipi to 5.22.0+ (cipi self-update) and cipi/api to %s+ (cipi api update) on it", protocolLabel(name), protocolsMinAPI)
+	err := fmt.Errorf("this server does not report %s: update Cipi to 5.22.0+ (sudo cipi self-update) and cipi/api to %s+ (sudo cipi api update) on it", protocolLabel(name), protocolsMinAPI)
 	output.Error("%s", err)
 	return err
 }

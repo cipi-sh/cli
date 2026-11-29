@@ -102,7 +102,7 @@ func TestAnNginxTheServerWouldRefuseIsSaid(t *testing.T) {
 		blocked bool
 	}{
 		{protocolsNginx{Version: str("1.31.9"), Security: str("patched"), Floor: str("1.31.9")}, "1.31.9 — patched", false},
-		{protocolsNginx{Version: str("1.31.8"), Security: str("vulnerable"), Floor: str("1.31.9")}, "1.31.8 — below 1.31.9, the release with the latest security fixes: update it first (cipi nginx upgrade, on the server)", true},
+		{protocolsNginx{Version: str("1.31.8"), Security: str("vulnerable"), Floor: str("1.31.9")}, "1.31.8 — below 1.31.9, the release with the latest security fixes: update it first (sudo cipi nginx upgrade, on the server)", true},
 		{protocolsNginx{Version: str("1.31.9"), Security: str("patched"), Autoupdate: &no}, "1.31.9 — patched · nightly update off", false},
 		{protocolsNginx{}, "?", false},
 	} {
