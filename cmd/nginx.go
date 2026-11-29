@@ -107,7 +107,7 @@ func putNginx(client *api.Client, app, text string) (nginxDirectives, error) {
 
 var nginxCmd = &cobra.Command{
 	Use:   "nginx",
-	Short: "An app's own nginx directives: show, edit, set, reset",
+	Short: "An app's own nginx directives; HTTP/2 and HTTP/3 for the server",
 	Long: `The directives an app adds to its own nginx server block: headers, caching,
 limits, rewrites, location blocks. Cipi keeps them and includes them in the
 app's vhost, so they survive every change of it (aliases, SSL, PHP, routing).
@@ -127,7 +127,11 @@ abilities.
   cipi-cli nginx show shop
   cipi-cli nginx edit shop
   cipi-cli nginx set shop --file nginx.conf
-  cipi-cli nginx reset shop`,
+  cipi-cli nginx reset shop
+
+HTTP/2 and HTTP/3 are the server's, not an app's: "cipi-cli nginx http2" and
+"cipi-cli nginx http3" — each off until turned on (Cipi 5.22.0+, cipi/api
+1.51+, the firewall-view / firewall-manage abilities).`,
 }
 
 var nginxShowCmd = &cobra.Command{
