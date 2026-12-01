@@ -118,6 +118,7 @@ cipi-cli apps list                          List all applications (ENV column: e
 cipi-cli apps show <name>                   Show application details
 cipi-cli apps create [flags]                Create a new application
                                             --custom / --node: --db NAME creates a database with the app and links it
+                                            --wordpress / --symfony / --rust: WordPress, Symfony, Laravel Rust from Git
                                             (5.18.0+; --engine picks its engine). A Laravel app has its own.
 cipi-cli apps edit <name> [flags]           Edit an application
 cipi-cli apps delete <name> [-y]            Delete an application
@@ -139,6 +140,8 @@ cipi-cli apps webhook recreate <name>       Recreate Git webhook [--rotate-secre
 Alias: `app` → `apps`.
 
 **Create flags:** `--user`, `--domain`, `--php`, `--repository`, `--branch`, `--custom`, `--docroot`, `--engine`, `--octane`, `--node`, `--framework`, `--node-version`, `--build`, `--start`, `--output`, `--health-path` (Node apps take no `--php`), `--node-build` (Laravel apps only: the asset build run inside every deploy before go-live, e.g. `--node-build "npm ci && npm run build"`; must start with npm/npx/yarn/pnpm/bun/node, `&&` and `;` allowed, no pipes/redirects/backticks/`$( )`, max 200 chars; requires Cipi 5.6.0+ / API 1.34+). The interactive flow offers an optional build command prompt for Laravel apps.
+
+**WordPress, Symfony and Laravel Rust** (Cipi 5.23.0+ / API 1.52+): `apps create --wordpress`, `--symfony` or `--rust` (the same as `--framework wordpress|symfony|laravel-rust`). Each deploys from Git with zero downtime, so `--repository` is required, as for a Laravel app — a site uploaded over SFTP, with no repository, is `--custom`. WordPress: `--docroot web` for Bedrock, a MySQL/MariaDB database named like the app unless `--db NAME` or `--no-db`. Symfony: `--db [NAME]` creates a database (`--engine` with it). Laravel Rust (experimental): a database unless `--no-db`, a queue worker and the scheduler unless `--no-queue` / `--no-scheduler`; later `apps edit <name> --queue on|off --scheduler on|off`. `apps list` has a `TYPE` column and `apps show` a `Type` line. Combinations the server would refuse (`--wordpress --custom`, `--rust --start …`) are refused before anything is sent.
 
 **Environments:** `--env` labels the environment of an app — `production` (the default), `staging` or any label of 1 to 32 lowercase letters, digits, `-` or `_` (`apps create --env staging`, `apps edit <name> --env staging`; the CLI rejects anything else before calling the server). `apps list` shows it in the ENV column and `apps show` as Environment (`production` when the server sends none), and it selects the file the `yml` commands read: `cipi-<env>.yml` first, then `cipi.yml`. Requires Cipi 5.8.0+ / API 1.36+; older servers drop the field, so after create/edit the CLI reads the app back and warns when the label did not stick.
 
@@ -775,6 +778,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | Backups set up from here (`backup configure`), S3 destinations, `backup key show|rotate`, `backup prune`; "not available yet" for signed releases in `updates` | 5.19.0 | 1.49+ (`backups-manage`) |
 | A destination named `s3` like any other, `--use` (send profiles there) | 5.19.1 | 1.49+ (`backups-manage`) |
 | Update policy (`updates`) | 5.18.0 | 1.48+ (`updates-view`, `updates-manage`) |
+| WordPress, Symfony and Laravel Rust apps (`apps create --wordpress/--symfony/--rust`, `--no-db`, `apps edit --queue/--scheduler`, `TYPE`) | 5.23.0 | 1.52+ |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 
