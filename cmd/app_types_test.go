@@ -23,6 +23,8 @@ func TestResolveAppType(t *testing.T) {
 		{"--rust --node ssr", appTypeFlags{Rust: true, Node: "ssr"}, "laravel-rust"},
 		{"--rust without worker, scheduler or database", appTypeFlags{Rust: true, NoQueue: true, NoScheduler: true, NoDB: true}, "laravel-rust"},
 		{"--no-db on a custom app", appTypeFlags{Custom: true, NoDB: true}, ""},
+		{"--rust --ssr", appTypeFlags{Rust: true, SSR: true}, "laravel-rust"},
+		{"--symfony with workers and the scheduler", appTypeFlags{Symfony: true, Worker: "high,async", Scheduler: true}, "symfony"},
 	}
 	for _, tc := range ok {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,6 +51,13 @@ func TestResolveAppType(t *testing.T) {
 		{"db and no-db", appTypeFlags{WordPress: true, DB: "blog", NoDB: true}, "--db and --no-db"},
 		{"no-queue on WordPress", appTypeFlags{WordPress: true, NoQueue: true}, "for Laravel Rust apps"},
 		{"no-scheduler on a Laravel app", appTypeFlags{NoScheduler: true}, "for Laravel Rust apps"},
+		{"ssr on Symfony", appTypeFlags{Symfony: true, SSR: true}, "for Laravel Rust apps"},
+		{"ssr on a Laravel app", appTypeFlags{SSR: true}, "for Laravel Rust apps"},
+		{"worker on a Laravel app", appTypeFlags{Worker: "async"}, "for Symfony apps"},
+		{"worker on WordPress", appTypeFlags{WordPress: true, Worker: "async"}, "WordPress's cron already runs"},
+		{"scheduler on WordPress", appTypeFlags{WordPress: true, Scheduler: true}, "WordPress's cron already runs"},
+		{"worker on Laravel Rust", appTypeFlags{Rust: true, Worker: "async"}, "has its queue worker and scheduler on"},
+		{"a worker that is not a transport name", appTypeFlags{Symfony: true, Worker: "a b;c"}, "transport names separated by commas"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,6 +84,9 @@ func TestAppTypeBody(t *testing.T) {
 		{"rust: on by default, so nothing is sent", "laravel-rust", "", appTypeFlags{}, map[string]interface{}{"framework": "laravel-rust"}},
 		{"rust: off is said", "laravel-rust", "ignored", appTypeFlags{NoQueue: true, NoScheduler: true}, map[string]interface{}{"framework": "laravel-rust", "queue": false, "scheduler": false}},
 		{"custom with --no-db", "", "", appTypeFlags{Custom: true, NoDB: true}, map[string]interface{}{"no_db": true}},
+		{"rust with Inertia SSR", "laravel-rust", "", appTypeFlags{SSR: true}, map[string]interface{}{"framework": "laravel-rust", "ssr": true}},
+		{"symfony with workers", "symfony", "", appTypeFlags{Worker: "high,async", Scheduler: true}, map[string]interface{}{"framework": "symfony", "worker": "high,async", "scheduler": true}},
+		{"wordpress: a worker is never sent", "wordpress", "", appTypeFlags{Worker: "async", SSR: true}, map[string]interface{}{"framework": "wordpress"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

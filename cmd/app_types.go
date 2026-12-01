@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -25,7 +26,14 @@ type appTypeFlags struct {
 	NoDB                     bool
 	DB                       string
 	NoQueue, NoScheduler     bool
+	// SSR: a Laravel Rust app's Inertia server-side rendering. Worker and
+	// Scheduler: a Symfony app's Messenger workers, made with the app.
+	SSR, Scheduler bool
+	Worker         string
 }
+
+// messengerTransports is what --worker takes: transport names separated by commas.
+var messengerTransports = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}(,[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}){0,7}$`)
 
 // appFrameworkLabel is how a type is named to a person.
 func appFrameworkLabel(framework string) string {
@@ -72,8 +80,11 @@ func resolveAppType(f appTypeFlags) (string, error) {
 		framework = picked[0]
 	}
 	if !isAppTypeFramework(framework) {
-		if f.NoQueue || f.NoScheduler {
-			return "", fmt.Errorf("--no-queue and --no-scheduler are for Laravel Rust apps (--rust)")
+		if f.NoQueue || f.NoScheduler || f.SSR {
+			return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust apps (--rust)")
+		}
+		if f.Worker != "" || f.Scheduler {
+			return "", fmt.Errorf("--worker and --scheduler are for Symfony apps (--symfony)")
 		}
 		return framework, nil
 	}
@@ -93,13 +104,22 @@ func resolveAppType(f appTypeFlags) (string, error) {
 		if f.Start != "" || f.Output != "" {
 			return "", fmt.Errorf("--start and --output are not for Laravel Rust apps: the app starts the binary Cipi builds")
 		}
+		if f.Worker != "" || f.Scheduler {
+			return "", fmt.Errorf("--worker and --scheduler are for Symfony apps: a Laravel Rust app has its queue worker and scheduler on (--no-queue, --no-scheduler)")
+		}
 		return framework, nil
 	}
 	if f.Node != "" {
 		return "", fmt.Errorf("--%s cannot be combined with --node: a %s app is served by PHP-FPM", flag, label)
 	}
-	if f.NoQueue || f.NoScheduler {
-		return "", fmt.Errorf("--no-queue and --no-scheduler are for Laravel Rust apps (--rust)")
+	if f.NoQueue || f.NoScheduler || f.SSR {
+		return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust apps (--rust)")
+	}
+	if framework != frameworkSymfony && (f.Worker != "" || f.Scheduler) {
+		return "", fmt.Errorf("--worker and --scheduler are for Symfony apps: WordPress's cron already runs from the app's crontab")
+	}
+	if f.Worker != "" && !messengerTransports.MatchString(f.Worker) {
+		return "", fmt.Errorf("--worker takes Messenger transport names separated by commas, e.g. async or high,async")
 	}
 	return framework, nil
 }
@@ -125,6 +145,14 @@ func appTypeBody(body map[string]interface{}, framework, docroot string, f appTy
 		if docroot != "" {
 			body["docroot"] = docroot
 		}
+		if framework == frameworkSymfony {
+			if f.Worker != "" {
+				body["worker"] = f.Worker
+			}
+			if f.Scheduler {
+				body["scheduler"] = true
+			}
+		}
 		return
 	}
 	if f.NoQueue {
@@ -132,6 +160,9 @@ func appTypeBody(body map[string]interface{}, framework, docroot string, f appTy
 	}
 	if f.NoScheduler {
 		body["scheduler"] = false
+	}
+	if f.SSR {
+		body["ssr"] = true
 	}
 }
 

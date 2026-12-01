@@ -87,7 +87,7 @@ func TestNginxCommandIsRegistered(t *testing.T) {
 	for _, c := range nginxCmd.Commands() {
 		found[c.Name()] = true
 	}
-	for _, name := range []string{"show", "edit", "set", "reset"} {
+	for _, name := range []string{"show", "edit", "set", "reset", "wildcards"} {
 		if !found[name] {
 			t.Errorf("nginx %s is missing", name)
 		}

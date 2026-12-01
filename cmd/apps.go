@@ -246,9 +246,9 @@ repository.
   cipi-cli apps create --wordpress --user blog --domain blog.com \
     --repository git@github.com:org/blog.git --branch main
   cipi-cli apps create --symfony --user api --domain api.com --php 8.4 \
-    --repository git@github.com:org/api.git --branch main --db api
+    --repository git@github.com:org/api.git --branch main --worker --scheduler
   cipi-cli apps create --rust --user fast --domain fast.com \
-    --repository git@github.com:org/fast.git --branch main --no-scheduler`,
+    --repository git@github.com:org/fast.git --branch main --ssr --no-scheduler`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Refuse a bad label before touching the config or the server.
 		env, _ := cmd.Flags().GetString("env")
@@ -295,6 +295,10 @@ repository.
 		typeFlags.NoDB, _ = cmd.Flags().GetBool("no-db")
 		typeFlags.NoQueue, _ = cmd.Flags().GetBool("no-queue")
 		typeFlags.NoScheduler, _ = cmd.Flags().GetBool("no-scheduler")
+		typeFlags.SSR, _ = cmd.Flags().GetBool("ssr")
+		typeFlags.Scheduler, _ = cmd.Flags().GetBool("scheduler")
+		typeFlags.Worker, _ = cmd.Flags().GetString("worker")
+		typeFlags.Worker = strings.TrimSpace(typeFlags.Worker)
 		framework, typeErr := resolveAppType(typeFlags)
 		if typeErr != nil {
 			output.Error("%s", typeErr)
@@ -527,8 +531,8 @@ whether the deploy key can read the repository (and the fix to run if not).
 		if v, _ := cmd.Flags().GetString("health-path"); v != "" {
 			body["health_path"] = v
 		}
-		// A Laravel Rust app's queue worker and scheduler (Cipi 5.23.0+ / API 1.52+).
-		for _, name := range []string{"queue", "scheduler"} {
+		// A Laravel Rust app's queue worker, scheduler and Inertia SSR (Cipi 5.23.0+ / API 1.52+).
+		for _, name := range []string{"queue", "scheduler", "ssr"} {
 			v, _ := cmd.Flags().GetString(name)
 			if v == "" {
 				continue
@@ -941,6 +945,10 @@ func init() {
 	appsCreateCmd.Flags().Bool("no-db", false, "No database with the app (WordPress, Symfony, Laravel Rust, custom, Node)")
 	appsCreateCmd.Flags().Bool("no-queue", false, "Laravel Rust: no queue worker")
 	appsCreateCmd.Flags().Bool("no-scheduler", false, "Laravel Rust: no scheduler")
+	appsCreateCmd.Flags().Bool("ssr", false, "Laravel Rust: Inertia server-side rendering, a Node process beside the app (one app per server)")
+	appsCreateCmd.Flags().String("worker", "", "Symfony: Messenger transports to run a worker for, e.g. async or high,async")
+	appsCreateCmd.Flags().Lookup("worker").NoOptDefVal = "async"
+	appsCreateCmd.Flags().Bool("scheduler", false, "Symfony: a worker on the Scheduler's transport (scheduler_default)")
 	appsCreateCmd.Flags().String("node-version", "", "Node major version")
 	appsCreateCmd.Flags().String("build", "", "Node build command")
 	appsCreateCmd.Flags().String("start", "", "Node start command (SSR)")
@@ -951,6 +959,7 @@ func init() {
 
 	appsEditCmd.Flags().String("queue", "", "Laravel Rust apps: the queue worker, on or off")
 	appsEditCmd.Flags().String("scheduler", "", "Laravel Rust apps: the scheduler, on or off")
+	appsEditCmd.Flags().String("ssr", "", "Laravel Rust apps: Inertia server-side rendering, on or off (takes effect on the next deploy)")
 	appsEditCmd.Flags().String("php", "", "PHP version")
 	appsEditCmd.Flags().String("repository", "", "Git repository SSH URL")
 	appsEditCmd.Flags().String("branch", "", "Git branch")
