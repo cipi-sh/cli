@@ -134,7 +134,11 @@ cipi-cli apps auth show|create|update|delete  Manage shared auth.json (Cipi 5.0.
 cipi-cli apps basicauth status|enable|disable HTTP Basic Auth
 cipi-cli apps node status|restart <name>    Node app status / blue-green restart (5.4.0+)
 cipi-cli apps search enable|disable <name>  Meilisearch/Scout per app (5.2.2+)
+cipi-cli apps webhook show <name>           Where a push goes, who answers it, automatic deploys [--show-secret] (5.24.0+)
+cipi-cli apps webhook auto <name> on|off    A push deploys by itself, or is ignored (5.24.0+)
+cipi-cli apps webhook rotate <name>         A new webhook secret, for any type of app (5.24.0+)
 cipi-cli apps webhook recreate <name>       Recreate Git webhook [--rotate-secret] (5.0.6+)
+cipi-cli run-commands [app]                 Whitelisted commands; with an app, what is worth running in it by its type
 ```
 
 Alias: `app` → `apps`.
@@ -150,6 +154,31 @@ When the create job completes the CLI prints the app credentials (SSH, database)
 **Edit flags:** `--php`, `--repository`, `--branch`, `--domain` (rename primary domain; requires Cipi 4.6.2+ / API 1.9.0+), `--env` (environment label; requires Cipi 5.8.0+ / API 1.36+), plus Node flags above
 
 **Logs flags:** `--type` (default `all`: nginx, php, worker, deploy, laravel), `--page` (default `1` = most recent), `--per-page` (default `50`, max `1000`; requires API 1.11.9+)
+
+### The server's domain, webhooks without cipi/agent, previews
+
+```
+cipi-cli server domain                      The server's own wildcard domain (5.24.0+)
+cipi-cli server domain set '*.example.com'  Set it: checks the DNS, issues the certificate [--no-ssl] [--skip-dns-check]
+cipi-cli server domain sync                 Write every app's webhook endpoint again
+cipi-cli server domain remove [-y]          Remove it
+cipi-cli previews [app]                     Previews of a branch, of the server or of one app
+cipi-cli previews create <app> <branch>     Create one [--db empty|copy|none] [--keep] [--no-deploy] [--no-ssl]
+cipi-cli previews keep <preview> [on|off]   Keep it when its branch is deleted (or not)
+cipi-cli previews delete <preview> [-y]     Delete it: address, certificate, database, files
+```
+
+One wildcard DNS record that points at the server — `*.example.com`, or a level down, `*.cipi.example.com` — and Cipi makes the names it needs under it (Cipi 5.24.0+, cipi/api 1.53+):
+
+- **`webhooks.<domain>/<app>`** — the Git webhook of every app, answered by Cipi. A Laravel app deploys on push **without the `cipi/agent` package**; where the package is installed, its own webhook comes first. `apps webhook show` says which of the two answers (`Answered by`), the URL and whether the Git provider has it; `apps webhook auto <app> off` makes pushes ignored — the app then deploys only when asked — and `apps webhook rotate` makes a new secret for any type of app, printed when the server could not register it on the provider itself.
+- **`<app>-<branch>-<random>.<domain>`** — a **preview** of a branch: an app of its own, made like the one it comes from (type, PHP, build, the `.env` without the app's own keys), with its own database (`--db empty`, the default, `copy` or `none`) and HTTPS. It deploys at every push to the branch and is removed when the branch is deleted from the repository, unless `--keep`. Its environment is `preview`, so `cipi-preview.yml` is read before `cipi.yml`. A preview is an app: `cipi-cli deploy`, `apps logs`, `apps env` work on it by its name. For Laravel, WordPress, Symfony, Node and Laravel Rust apps.
+- **`api.<domain>`** — what `cipi api` suggests on the server when no domain is given.
+
+`server domain set` and `remove` run as jobs: the server checks that `webhooks.<domain>` and a name nobody made both reach it before it changes anything, and a record that does not is the job's failure. Abilities: `apps-view` to read the domain and list previews, `nginx-manage` to change the domain, `apps-edit` for an app's webhook, `apps-create` / `apps-delete` for previews.
+
+**A public repository that is not yours**: `apps create --public --repository https://github.com/org/repo.git …` (and `apps edit <name> --public` / `--no-public`). It is read over https, with no deploy key; only its owner can add a webhook to it, so pushes cannot deploy the app — `cipi-cli deploy <app>` does.
+
+**Every type of app**: `apps env` and `deploy config` work on WordPress, Symfony, Node and Laravel Rust apps (cipi/api 1.53+); `run-commands <app>` lists what is worth running in an app of its type — `apps run myblog wp plugin list`, `apps run myapi php bin/console cache:clear`; and `apps logs <name> --type app` reads the application's own log whatever the app is (`laravel`, `symfony`, `wordpress`, `node`, `rust` by name).
 
 ### Domains
 

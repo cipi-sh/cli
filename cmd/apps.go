@@ -11,7 +11,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var appLogTypes = []string{"all", "nginx", "php", "worker", "deploy", "laravel"}
+// "app" is the application's own log, whatever the app is (API 1.53+): Laravel's,
+// Symfony's, WordPress's, what a Node or a Laravel Rust process prints. Each is
+// also a type by its name; the server refuses the log of another kind of app.
+var appLogTypes = []string{"all", "app", "nginx", "php", "worker", "deploy", "laravel", "symfony", "wordpress", "node", "rust"}
 
 // envLabelPattern is what an app environment label may look like (production,
 // staging, qa-1, …): 1 to 32 lowercase letters, digits, - or _, starting with
@@ -380,6 +383,16 @@ repository.
 		if repository != "" {
 			body["repository"] = repository
 		}
+		// A public repository that is not yours (Cipi 5.24.0+): read over https,
+		// no deploy key and no webhook — the app deploys when asked.
+		if public, _ := cmd.Flags().GetBool("public"); public {
+			if repository == "" {
+				err := fmt.Errorf("--public is for an app with a repository")
+				output.Error("%s", err)
+				return err
+			}
+			body["public"] = true
+		}
 		if branch != "" {
 			body["branch"] = branch
 		}
@@ -548,6 +561,20 @@ whether the deploy key can read the repository (and the fix to run if not).
 		if env != "" {
 			body["env"] = env
 		}
+		// --public / --no-public: the repository is somebody else's public one, or yours again.
+		public, _ := cmd.Flags().GetBool("public")
+		noPublic, _ := cmd.Flags().GetBool("no-public")
+		if public && noPublic {
+			err := fmt.Errorf("--public and --no-public cannot be used together")
+			output.Error("%s", err)
+			return err
+		}
+		if public {
+			body["public"] = true
+		}
+		if noPublic {
+			body["public"] = false
+		}
 
 		if len(body) == 0 {
 			output.Error("No fields to update — use --php, --repository, --branch, --domain, --env, Node flags, or --queue / --scheduler")
@@ -656,7 +683,10 @@ var appsLogsCmd = &cobra.Command{
 	Short: "Read application logs",
 	Long: `Read paginated log snapshots for an application.
 
-Types: all, nginx, php, worker, deploy, laravel.
+Types: all, app, nginx, php, worker, deploy — and the app's own log by its
+name: laravel, symfony, wordpress, node, rust. "app" is that log whatever the
+app is (Cipi 5.24.0+): Laravel's storage/logs, Symfony's var/log, WordPress's
+debug log, what a Node process prints.
 Page 1 returns the most recent lines.
 
   cipi-cli apps logs myapp
@@ -943,6 +973,7 @@ func init() {
 	appsCreateCmd.Flags().Bool("symfony", false, "Symfony from Git with zero-downtime releases (Cipi 5.23.0+)")
 	appsCreateCmd.Flags().Bool("rust", false, "Laravel Rust: compiled on deploy, blue/green (Cipi 5.23.0+, experimental)")
 	appsCreateCmd.Flags().Bool("no-db", false, "No database with the app (WordPress, Symfony, Laravel Rust, custom, Node)")
+	appsCreateCmd.Flags().Bool("public", false, "The repository is a public one that is not yours: read over https, no webhook — deploys when asked (Cipi 5.24.0+)")
 	appsCreateCmd.Flags().Bool("no-queue", false, "Laravel Rust: no queue worker")
 	appsCreateCmd.Flags().Bool("no-scheduler", false, "Laravel Rust: no scheduler")
 	appsCreateCmd.Flags().Bool("ssr", false, "Laravel Rust: Inertia server-side rendering, a Node process beside the app (one app per server)")
@@ -962,6 +993,8 @@ func init() {
 	appsEditCmd.Flags().String("ssr", "", "Laravel Rust apps: Inertia server-side rendering, on or off (takes effect on the next deploy)")
 	appsEditCmd.Flags().String("php", "", "PHP version")
 	appsEditCmd.Flags().String("repository", "", "Git repository SSH URL")
+	appsEditCmd.Flags().Bool("public", false, "The repository is a public one that is not yours: read over https, no deploy key, no webhook (Cipi 5.24.0+)")
+	appsEditCmd.Flags().Bool("no-public", false, "The repository is yours again: its deploy key and webhook are registered")
 	appsEditCmd.Flags().String("branch", "", "Git branch")
 	appsEditCmd.Flags().String("domain", "", "New primary domain (requires Cipi 4.6.2+ / API 1.9.0+)")
 	appsEditCmd.Flags().String("node", "", "Node app mode (spa|static|ssr)")
@@ -974,7 +1007,7 @@ func init() {
 
 	appsDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation")
 
-	appsLogsCmd.Flags().StringP("type", "t", "all", "Log type (all, nginx, php, worker, deploy, laravel)")
+	appsLogsCmd.Flags().StringP("type", "t", "all", "Log type (all, app, nginx, php, worker, deploy, laravel, symfony, wordpress, node, rust)")
 	appsLogsCmd.Flags().IntP("page", "p", 1, "Page number (1 = most recent lines)")
 	appsLogsCmd.Flags().Int("per-page", 50, "Lines per log file per page (max 1000)")
 
