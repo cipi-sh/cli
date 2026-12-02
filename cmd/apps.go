@@ -122,10 +122,11 @@ var appsListCmd = &cobra.Command{
 		}
 
 		output.Header("Applications")
-		t := output.NewTable("APP", "ENV", "DOMAIN", "PHP", "REPOSITORY", "BRANCH", "SUSPENDED")
+		t := output.NewTable("APP", "TYPE", "ENV", "DOMAIN", "PHP", "REPOSITORY", "BRANCH", "SUSPENDED")
 		for _, app := range result.Data {
 			t.Row(
 				str(app, "app"),
+				appTypeName(app),
 				appEnv(app),
 				str(app, "domain"),
 				str(app, "php"),
@@ -175,6 +176,7 @@ and other details for one application.
 		app := result.Data
 		output.Header(fmt.Sprintf("App: %s", str(app, "app")))
 		output.KeyValue(nil, "App", str(app, "app"))
+		output.KeyValue(nil, "Type", appTypeName(app))
 		output.KeyValue(nil, "Environment", appEnv(app))
 		output.KeyValue(nil, "Domain", str(app, "domain"))
 		output.KeyValue(nil, "PHP", str(app, "php"))
@@ -240,7 +242,13 @@ repository.
     --node-build "npm ci && npm run build"
   cipi-cli apps create --user static --domain site.com --php 8.4 --custom --docroot public
   cipi-cli apps create --user web --domain web.com --node ssr --framework next \
-    --repository git@github.com:org/web.git --branch main`,
+    --repository git@github.com:org/web.git --branch main
+  cipi-cli apps create --wordpress --user blog --domain blog.com \
+    --repository git@github.com:org/blog.git --branch main
+  cipi-cli apps create --symfony --user api --domain api.com --php 8.4 \
+    --repository git@github.com:org/api.git --branch main --worker --scheduler
+  cipi-cli apps create --rust --user fast --domain fast.com \
+    --repository git@github.com:org/fast.git --branch main --ssr --no-scheduler`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Refuse a bad label before touching the config or the server.
 		env, _ := cmd.Flags().GetString("env")
@@ -276,6 +284,29 @@ repository.
 		nodeBuild, _ := cmd.Flags().GetString("node-build")
 		dbName, _ := cmd.Flags().GetString("db")
 
+		// WordPress, Symfony, Laravel Rust (Cipi 5.23.0+ / API 1.52+): the type
+		// is settled, and a combination the server would refuse is refused,
+		// before anything is asked.
+		typeFlags := appTypeFlags{Framework: framework, Custom: custom, Octane: octane, Node: nodeMode,
+			Start: start, Output: outputDir, DB: dbName}
+		typeFlags.WordPress, _ = cmd.Flags().GetBool("wordpress")
+		typeFlags.Symfony, _ = cmd.Flags().GetBool("symfony")
+		typeFlags.Rust, _ = cmd.Flags().GetBool("rust")
+		typeFlags.NoDB, _ = cmd.Flags().GetBool("no-db")
+		typeFlags.NoQueue, _ = cmd.Flags().GetBool("no-queue")
+		typeFlags.NoScheduler, _ = cmd.Flags().GetBool("no-scheduler")
+		typeFlags.SSR, _ = cmd.Flags().GetBool("ssr")
+		typeFlags.Scheduler, _ = cmd.Flags().GetBool("scheduler")
+		typeFlags.Worker, _ = cmd.Flags().GetString("worker")
+		typeFlags.Worker = strings.TrimSpace(typeFlags.Worker)
+		framework, typeErr := resolveAppType(typeFlags)
+		if typeErr != nil {
+			output.Error("%s", typeErr)
+			return typeErr
+		}
+		isRust := framework == frameworkLaravelRust
+		isAppType := isAppTypeFramework(framework)
+
 		// Prompt for missing required fields; once in the interactive flow, also
 		// offer the optional asset build (Laravel apps only).
 		interactive := false
@@ -289,8 +320,8 @@ repository.
 		if domain == "" {
 			domain = prompt("Domain")
 		}
-		// Node apps refuse a PHP version (Cipi 5.4.0+).
-		if php == "" && nodeMode == "" {
+		// Node apps refuse a PHP version (Cipi 5.4.0+), and so does a Laravel Rust one.
+		if php == "" && nodeMode == "" && !isRust {
 			php = prompt("PHP version (8.3/8.4/8.5/8.6)")
 		}
 		if repository == "" && !custom {
@@ -305,7 +336,10 @@ repository.
 		}
 
 		// A custom or a Node app has no database of its own: one can be made with it.
-		if interactive && !isLaravel && dbName == "" && !cmd.Flags().Changed("db") {
+		// A WordPress and a Laravel Rust app get one named like the app unless
+		// --db or --no-db say otherwise: nothing to ask.
+		asksDB := !isLaravel && !typeFlags.NoDB && framework != frameworkWordPress && !isRust
+		if interactive && asksDB && dbName == "" && !cmd.Flags().Changed("db") {
 			dbName = output.ReadLine("New database for this app — its name (optional, Enter for none)")
 		}
 		dbName, dbErr := appCreateDB(dbName, isLaravel)
@@ -314,7 +348,17 @@ repository.
 			return dbErr
 		}
 
+		if typeFlags.NoDB && isLaravel {
+			err := fmt.Errorf("--no-db is for apps that take --db: a Laravel app is created with its own database")
+			output.Error("%s", err)
+			return err
+		}
 		if !custom && repository == "" {
+			if isAppType {
+				err := fmt.Errorf("repository is required for %s apps: each deploy is a release of it (a site uploaded over SFTP, with no repository, is a custom app: --custom)", appFrameworkLabel(framework))
+				output.Error("%s", err)
+				return err
+			}
 			output.Error("Repository is required")
 			return fmt.Errorf("repository is required")
 		}
@@ -361,6 +405,7 @@ repository.
 		if framework != "" {
 			body["framework"] = framework
 		}
+		appTypeBody(body, framework, docroot, typeFlags)
 		if nodeVersion != "" {
 			body["node_version"] = nodeVersion
 		}
@@ -422,6 +467,8 @@ and/or Node settings.
 Pass at least one flag: --php, --repository, --branch, --domain, --env, or a
 Node flag (--node, --node-version, --build, --start, --output, --health-path).
 --node-version also pins a Laravel app to a Node major ('default' unpins it).
+A Laravel Rust app takes --queue on|off and --scheduler on|off (its queue
+worker and its scheduler), and --build, --health-path and --node-version.
 --env relabels the environment (production, staging, …; Cipi 5.8.0+ / API
 1.36+) and with it the cipi-<env>.yml the yml commands read.
 
@@ -484,12 +531,26 @@ whether the deploy key can read the repository (and the fix to run if not).
 		if v, _ := cmd.Flags().GetString("health-path"); v != "" {
 			body["health_path"] = v
 		}
+		// A Laravel Rust app's queue worker, scheduler and Inertia SSR (Cipi 5.23.0+ / API 1.52+).
+		for _, name := range []string{"queue", "scheduler", "ssr"} {
+			v, _ := cmd.Flags().GetString(name)
+			if v == "" {
+				continue
+			}
+			on, err := onOff(v)
+			if err != nil {
+				err = fmt.Errorf("--%s: %s", name, err)
+				output.Error("%s", err)
+				return err
+			}
+			body[name] = on
+		}
 		if env != "" {
 			body["env"] = env
 		}
 
 		if len(body) == 0 {
-			output.Error("No fields to update — use --php, --repository, --branch, --domain, --env, or Node flags")
+			output.Error("No fields to update — use --php, --repository, --branch, --domain, --env, Node flags, or --queue / --scheduler")
 			return fmt.Errorf("no fields specified")
 		}
 
@@ -872,12 +933,22 @@ func init() {
 	appsCreateCmd.Flags().String("repository", "", "Git repository SSH URL")
 	appsCreateCmd.Flags().String("branch", "", "Git branch")
 	appsCreateCmd.Flags().Bool("custom", false, "Create as custom app (non-Laravel)")
-	appsCreateCmd.Flags().String("docroot", "", "Custom document root")
+	appsCreateCmd.Flags().String("docroot", "", "Document root: a custom app's folder, web for a Bedrock WordPress, a Symfony front controller's folder")
 	appsCreateCmd.Flags().String("engine", "", "Database engine (mariadb|pgsql, Cipi 4.8+); with --db, the engine of that database")
-	appsCreateCmd.Flags().String("db", "", "Custom and Node apps: the name of a new database to create with the app and link to it (Cipi 5.18.0+)")
+	appsCreateCmd.Flags().String("db", "", "The name of a new database to create with the app and link to it (Cipi 5.18.0+): custom, Node, WordPress, Symfony and Laravel Rust apps")
 	appsCreateCmd.Flags().String("octane", "", "Octane mode (true|false|frankenphp, Cipi 5.0+)")
 	appsCreateCmd.Flags().String("node", "", "Node app mode (spa|static|ssr, Cipi 5.4.0+)")
-	appsCreateCmd.Flags().String("framework", "", "Node framework preset (next, nuxt, sveltekit, astro, remix, vite)")
+	appsCreateCmd.Flags().String("framework", "", "Node framework preset (next, nuxt, sveltekit, astro, remix, vite), or an app type: wordpress, symfony, laravel-rust")
+	appsCreateCmd.Flags().Bool("wordpress", false, "WordPress from Git with zero-downtime releases (Cipi 5.23.0+); --docroot web for Bedrock")
+	appsCreateCmd.Flags().Bool("symfony", false, "Symfony from Git with zero-downtime releases (Cipi 5.23.0+)")
+	appsCreateCmd.Flags().Bool("rust", false, "Laravel Rust: compiled on deploy, blue/green (Cipi 5.23.0+, experimental)")
+	appsCreateCmd.Flags().Bool("no-db", false, "No database with the app (WordPress, Symfony, Laravel Rust, custom, Node)")
+	appsCreateCmd.Flags().Bool("no-queue", false, "Laravel Rust: no queue worker")
+	appsCreateCmd.Flags().Bool("no-scheduler", false, "Laravel Rust: no scheduler")
+	appsCreateCmd.Flags().Bool("ssr", false, "Laravel Rust: Inertia server-side rendering, a Node process beside the app (one app per server)")
+	appsCreateCmd.Flags().String("worker", "", "Symfony: Messenger transports to run a worker for, e.g. async or high,async")
+	appsCreateCmd.Flags().Lookup("worker").NoOptDefVal = "async"
+	appsCreateCmd.Flags().Bool("scheduler", false, "Symfony: a worker on the Scheduler's transport (scheduler_default)")
 	appsCreateCmd.Flags().String("node-version", "", "Node major version")
 	appsCreateCmd.Flags().String("build", "", "Node build command")
 	appsCreateCmd.Flags().String("start", "", "Node start command (SSR)")
@@ -886,6 +957,9 @@ func init() {
 	appsCreateCmd.Flags().String("node-build", "", `Laravel asset build run inside every deploy, e.g. "npm ci && npm run build" (Cipi 5.6.0+ / API 1.34+; not for custom/Node apps)`)
 	appsCreateCmd.Flags().String("env", "", "environment label: production (default), staging, …")
 
+	appsEditCmd.Flags().String("queue", "", "Laravel Rust apps: the queue worker, on or off")
+	appsEditCmd.Flags().String("scheduler", "", "Laravel Rust apps: the scheduler, on or off")
+	appsEditCmd.Flags().String("ssr", "", "Laravel Rust apps: Inertia server-side rendering, on or off (takes effect on the next deploy)")
 	appsEditCmd.Flags().String("php", "", "PHP version")
 	appsEditCmd.Flags().String("repository", "", "Git repository SSH URL")
 	appsEditCmd.Flags().String("branch", "", "Git branch")
