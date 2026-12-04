@@ -29,7 +29,7 @@ Its environment is "preview", so cipi-preview.yml is read before cipi.yml.
   cipi-cli previews delete myappfeaturex7asfy    delete it
 
 Needs a server domain (cipi-cli server domain), Cipi 5.24.0+ and cipi/api
-1.53+. For Laravel, WordPress, Symfony, Node and Laravel Rust apps.`,
+1.53+. For Laravel, WordPress, Symfony, Node, Laravel Rust and Laravel Go apps.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := mustClient()

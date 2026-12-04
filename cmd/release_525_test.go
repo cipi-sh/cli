@@ -257,3 +257,156 @@ func TestSSLCustomCommands(t *testing.T) {
 		t.Fatal("ssl custom is not under ssl")
 	}
 }
+
+// ── Laravel Go ───────────────────────────────────────────────────────────
+
+func TestResolveAppTypeLaravelGo(t *testing.T) {
+	for name, c := range map[string]struct {
+		flags appTypeFlags
+		want  string
+	}{
+		"--go":                        {appTypeFlags{Go: true}, frameworkLaravelGo},
+		"--framework laravel-go":      {appTypeFlags{Framework: "laravel-go"}, frameworkLaravelGo},
+		"--go with its own flags":     {appTypeFlags{Go: true, NoQueue: true, NoScheduler: true, SSR: true, Node: "ssr", NoDB: true}, frameworkLaravelGo},
+		"--go --go-main":              {appTypeFlags{Go: true, GoMain: "./cmd/server"}, frameworkLaravelGo},
+		"--go --go-main .":            {appTypeFlags{Go: true, GoMain: "."}, frameworkLaravelGo},
+		"--rust is still its own":     {appTypeFlags{Rust: true, SSR: true}, frameworkLaravelRust},
+		"--go and the same framework": {appTypeFlags{Go: true, Framework: "laravel-go"}, frameworkLaravelGo},
+	} {
+		got, err := resolveAppType(c.flags)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, c.want)
+		}
+	}
+	for name, c := range map[string]struct {
+		flags appTypeFlags
+		want  string
+	}{
+		"--go --rust":                    {appTypeFlags{Go: true, Rust: true}, "exclude each other"},
+		"--go --framework symfony":       {appTypeFlags{Go: true, Framework: "symfony"}, "--go cannot be combined with --framework symfony"},
+		"--go --custom":                  {appTypeFlags{Go: true, Custom: true}, "--go cannot be combined with --custom or --octane"},
+		"--go --node spa":                {appTypeFlags{Go: true, Node: "spa"}, "a Laravel Go app is a server"},
+		"--go --start":                   {appTypeFlags{Go: true, Start: "node x"}, "not for Laravel Go apps"},
+		"--go --worker":                  {appTypeFlags{Go: true, Worker: "async"}, "a Laravel Go app has its queue worker"},
+		"--go with a path out of it":     {appTypeFlags{Go: true, GoMain: "./cmd/../../etc"}, "--go-main takes the main package"},
+		"--go with an absolute path":     {appTypeFlags{Go: true, GoMain: "/etc"}, "--go-main takes the main package"},
+		"--go-main on a Laravel Rust":    {appTypeFlags{Rust: true, GoMain: "./cmd/server"}, "--go-main is for Laravel Go apps"},
+		"--go-main on a Laravel app":     {appTypeFlags{GoMain: "./cmd/server"}, "--go-main is for Laravel Go apps"},
+		"--rust --node spa, by its name": {appTypeFlags{Rust: true, Node: "spa"}, "--rust cannot be combined with --node spa: a Laravel Rust app is a server"},
+	} {
+		got, err := resolveAppType(c.flags)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %q, %v; want an error with %q", name, got, err, c.want)
+		}
+	}
+}
+
+func TestAppTypeBodyLaravelGo(t *testing.T) {
+	body := map[string]interface{}{}
+	appTypeBody(body, frameworkLaravelGo, "public", appTypeFlags{NoQueue: true, SSR: true, GoMain: "./cmd/server"})
+	want := map[string]interface{}{"framework": "laravel-go", "queue": false, "ssr": true, "go_main": "./cmd/server"}
+	if !reflect.DeepEqual(body, want) {
+		t.Fatalf("a Laravel Go app: %v, want %v (no docroot: it serves itself)", body, want)
+	}
+	// The root of the repository is the default: not sent.
+	body = map[string]interface{}{}
+	appTypeBody(body, frameworkLaravelGo, "", appTypeFlags{GoMain: "."})
+	if !reflect.DeepEqual(body, map[string]interface{}{"framework": "laravel-go"}) {
+		t.Fatalf("--go-main .: %v", body)
+	}
+	// A Laravel Rust app never carries go_main.
+	body = map[string]interface{}{}
+	appTypeBody(body, frameworkLaravelRust, "", appTypeFlags{GoMain: "./cmd/server", SSR: true})
+	if _, has := body["go_main"]; has || body["ssr"] != true {
+		t.Fatalf("a Laravel Rust app: %v", body)
+	}
+}
+
+func TestLaravelGoIsAnAppType(t *testing.T) {
+	if !isAppTypeFramework("laravel-go") || !isCompiledFramework("laravel-go") || !isCompiledFramework("laravel-rust") || isCompiledFramework("symfony") || isCompiledFramework("next") {
+		t.Fatal("laravel-go is an app type and, with laravel-rust, a compiled one")
+	}
+	if appFrameworkLabel("laravel-go") != "Laravel Go" || flagOfFramework("laravel-go") != "go" {
+		t.Fatal("its label and its flag")
+	}
+	if got := appTypeName(map[string]interface{}{"framework": "laravel-go", "node": true, "node_mode": "ssr", "custom": true}); got != "Laravel Go" {
+		t.Fatalf("apps list names it %q", got)
+	}
+	found := false
+	for _, lt := range appLogTypes {
+		if lt == "go" {
+			found = true
+		}
+	}
+	if !found || appsCreateCmd.Flags().Lookup("go") == nil || appsCreateCmd.Flags().Lookup("go-main") == nil || appsEditCmd.Flags().Lookup("go-main") == nil {
+		t.Fatal("apps logs --type go; apps create --go, --go-main; apps edit --go-main")
+	}
+}
+
+func TestGoStatusRows(t *testing.T) {
+	if got := goSummary(goStatus{}); len(got) != 1 || !strings.Contains(got[0][1], "not installed") {
+		t.Fatalf("no Go: %v", got)
+	}
+	s := goStatus{Installed: true, Version: strPtr("1.27.2"), Channel: "stable", MinVersion: strPtr("1.27"), MeetsMinimum: true}
+	if got := goSummary(s); !reflect.DeepEqual(got, [][2]string{{"Go", "1.27.2 (stable)"}}) {
+		t.Fatalf("Go: %v", got)
+	}
+	s.Version, s.MeetsMinimum = strPtr("1.26.9"), false
+	if got := goSummary(s); len(got) != 2 || !strings.Contains(got[1][1], "Go 1.27 or later") {
+		t.Fatalf("an old Go: %v", got)
+	}
+
+	port := 13800
+	a := goApp{App: "gopher", Queue: true, Scheduler: true, SSR: true, SSRPort: &port, Reverb: true, Main: ".", BuiltWith: strPtr("1.27.2")}
+	if got := goAppOptions(a); got != "queue, scheduler, ssr :13800, reverb" {
+		t.Fatalf("options: %q", got)
+	}
+	if got := goAppOptions(goApp{}); got != "-" {
+		t.Fatalf("nothing on: %q", got)
+	}
+	server := strPtr("1.27.2")
+	if got := goAppBuiltWith(a, server); got != "1.27.2" {
+		t.Fatalf("built with the server's Go: %q", got)
+	}
+	a.BuiltWith = strPtr("1.28.0")
+	if got := goAppBuiltWith(a, server); got != "1.28.0 (its own)" {
+		t.Fatalf("built with the Go its go.mod asks for: %q", got)
+	}
+	a.BuiltWith = nil
+	if got := goAppBuiltWith(a, server); got != "not deployed yet" {
+		t.Fatalf("no release yet: %q", got)
+	}
+}
+
+func TestGoRequests(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"installed":true,"version":"1.27.2","channel":"stable","root":"/opt/cipi/go","min_version":"1.27","meets_minimum":true,"apps":[{"app":"gopher","queue":true,"scheduler":true,"ssr":true,"ssr_port":13800,"reverb":false,"main":"./cmd/server","built_with":"1.28.0"}]}}`))
+	}))
+	defer srv.Close()
+	client := api.NewClientFromProfile(&config.Profile{Endpoint: srv.URL, Token: "t0ken"})
+
+	var result goResponse
+	if err := client.Get("/api/go", &result); err != nil {
+		t.Fatal(err)
+	}
+	apps := result.Data.Apps
+	if !result.Data.Installed || len(apps) != 1 || apps[0].SSRPort == nil || *apps[0].SSRPort != 13800 || apps[0].Main != "./cmd/server" || apps[0].BuiltWith == nil || *apps[0].BuiltWith != "1.28.0" {
+		t.Fatalf("GET /api/go: %+v", result.Data)
+	}
+	if got := appAPIPath("gopher", "/go/clean"); got != "/api/apps/gopher/go/clean" {
+		t.Fatalf("the clean route: %s", got)
+	}
+	names := map[string]bool{}
+	for _, c := range goCmd.Commands() {
+		names[c.Name()] = true
+	}
+	if !names["status"] || !names["install"] || !names["update"] || !names["clean"] || names["remove"] || len(names) != 4 {
+		t.Fatalf("go has: %v (and no remove: that is the server's)", names)
+	}
+	if len(calls) != 1 || calls[0] != "GET /api/go" {
+		t.Fatalf("calls: %v", calls)
+	}
+}
