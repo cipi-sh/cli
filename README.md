@@ -228,9 +228,24 @@ Requires Cipi 5.6.4+, API 1.35+ and the `yml-view` (plan, auto status) / `yml-ma
 ### SSL
 
 ```
-cipi-cli ssl install <app>                  Install Let's Encrypt certificate
+cipi-cli ssl install <app>                  Install Let's Encrypt certificate [--replace-custom]
 cipi-cli ssl force <app>                    Re-apply HTTP → HTTPS redirect (4.8+)
+cipi-cli ssl custom show <app>              The certificate of its own an app has: names, issuer, expiry (5.25.0+)
+cipi-cli ssl custom install <app>           Install one, or the next one over it: --cert --key [--chain] (5.25.0+)
+cipi-cli ssl custom remove <app>            Remove it: back to Let's Encrypt [-y] (5.25.0+)
 ```
+
+**A certificate of your own** — bought from a CA, issued by a company's CA, made by hand — is served instead of the Let's Encrypt one (Cipi 5.25.0+, cipi/api 1.54+, ability `ssl-manage`):
+
+```
+cipi-cli ssl custom install myapp --cert fullchain.pem --key privkey.pem
+cipi-cli ssl custom install myapp --cert cert.pem --key key.pem --chain ca-bundle.pem
+cipi-cli ssl custom show myapp
+```
+
+`--cert` is the certificate in PEM with its chain after it, `--key` its private key without a passphrase, `--chain` the CA's certificates when they are a file of their own. The files are read on your machine and sent in one request; the server hands the key to Cipi on standard input and keeps it nowhere else — it is never queued and never returned. What can be told from the files is refused before anything is sent (a key where the certificate goes, a key with a passphrase, a `.p12`); the server checks the rest — the key is the certificate's, the dates, the app's domain — and its refusal is the error, in its words. What it only warns about is printed after the result: an alias the certificate does not cover, an expiry within 30 days, a missing chain.
+
+Nothing renews such a certificate: `ssl custom show` says how many days are left, and the next one is installed the same way. The Let's Encrypt certificate the app had stays on the server and keeps renewing — it is what `ssl custom remove` goes back to. `ssl install` leaves an app served with a certificate of your own as it is, and says so; `ssl install <app> --replace-custom` issues Let's Encrypt's over it.
 
 ### WWW redirects
 
