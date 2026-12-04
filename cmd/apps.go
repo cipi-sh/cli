@@ -14,7 +14,7 @@ import (
 // "app" is the application's own log, whatever the app is (API 1.53+): Laravel's,
 // Symfony's, WordPress's, what a Node or a Laravel Rust process prints. Each is
 // also a type by its name; the server refuses the log of another kind of app.
-var appLogTypes = []string{"all", "app", "nginx", "php", "worker", "deploy", "laravel", "symfony", "wordpress", "node", "rust"}
+var appLogTypes = []string{"all", "app", "nginx", "php", "worker", "deploy", "laravel", "symfony", "wordpress", "node", "rust", "go"}
 
 // envLabelPattern is what an app environment label may look like (production,
 // staging, qa-1, …): 1 to 32 lowercase letters, digits, - or _, starting with
@@ -250,6 +250,8 @@ repository.
     --repository git@github.com:org/blog.git --branch main
   cipi-cli apps create --symfony --user api --domain api.com --php 8.4 \
     --repository git@github.com:org/api.git --branch main --worker --scheduler
+  cipi-cli apps create --go --user gopher --domain gopher.com \
+      --repository git@github.com:me/gopher.git
   cipi-cli apps create --rust --user fast --domain fast.com \
     --repository git@github.com:org/fast.git --branch main --ssr --no-scheduler`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -295,6 +297,9 @@ repository.
 		typeFlags.WordPress, _ = cmd.Flags().GetBool("wordpress")
 		typeFlags.Symfony, _ = cmd.Flags().GetBool("symfony")
 		typeFlags.Rust, _ = cmd.Flags().GetBool("rust")
+		typeFlags.Go, _ = cmd.Flags().GetBool("go")
+		typeFlags.GoMain, _ = cmd.Flags().GetString("go-main")
+		typeFlags.GoMain = strings.TrimSpace(typeFlags.GoMain)
 		typeFlags.NoDB, _ = cmd.Flags().GetBool("no-db")
 		typeFlags.NoQueue, _ = cmd.Flags().GetBool("no-queue")
 		typeFlags.NoScheduler, _ = cmd.Flags().GetBool("no-scheduler")
@@ -307,7 +312,7 @@ repository.
 			output.Error("%s", typeErr)
 			return typeErr
 		}
-		isRust := framework == frameworkLaravelRust
+		isRust := isCompiledFramework(framework) // Laravel Rust or Laravel Go
 		isAppType := isAppTypeFramework(framework)
 
 		// Prompt for missing required fields; once in the interactive flow, also
@@ -480,8 +485,9 @@ and/or Node settings.
 Pass at least one flag: --php, --repository, --branch, --domain, --env, or a
 Node flag (--node, --node-version, --build, --start, --output, --health-path).
 --node-version also pins a Laravel app to a Node major ('default' unpins it).
-A Laravel Rust app takes --queue on|off and --scheduler on|off (its queue
-worker and its scheduler), and --build, --health-path and --node-version.
+A Laravel Rust or Laravel Go app takes --queue on|off and --scheduler on|off
+(its queue worker and its scheduler), and --build, --health-path and
+--node-version; a Laravel Go app also --go-main (its main package).
 --env relabels the environment (production, staging, …; Cipi 5.8.0+ / API
 1.36+) and with it the cipi-<env>.yml the yml commands read.
 
@@ -557,6 +563,15 @@ whether the deploy key can read the repository (and the fix to run if not).
 				return err
 			}
 			body[name] = on
+		}
+		// A Laravel Go app's main package (Cipi 5.25.0+ / API 1.54+): . for the repository's root.
+		if v, _ := cmd.Flags().GetString("go-main"); strings.TrimSpace(v) != "" {
+			v = strings.TrimSpace(v)
+			if err := goMainError(v); err != nil {
+				output.Error("%s", err)
+				return err
+			}
+			body["go_main"] = v
 		}
 		if env != "" {
 			body["env"] = env
@@ -684,7 +699,7 @@ var appsLogsCmd = &cobra.Command{
 	Long: `Read paginated log snapshots for an application.
 
 Types: all, app, nginx, php, worker, deploy — and the app's own log by its
-name: laravel, symfony, wordpress, node, rust. "app" is that log whatever the
+name: laravel, symfony, wordpress, node, rust, go. "app" is that log whatever the
 app is (Cipi 5.24.0+): Laravel's storage/logs, Symfony's var/log, WordPress's
 debug log, what a Node process prints.
 Page 1 returns the most recent lines.
@@ -968,15 +983,17 @@ func init() {
 	appsCreateCmd.Flags().String("db", "", "The name of a new database to create with the app and link to it (Cipi 5.18.0+): custom, Node, WordPress, Symfony and Laravel Rust apps")
 	appsCreateCmd.Flags().String("octane", "", "Octane mode (true|false|frankenphp, Cipi 5.0+)")
 	appsCreateCmd.Flags().String("node", "", "Node app mode (spa|static|ssr, Cipi 5.4.0+)")
-	appsCreateCmd.Flags().String("framework", "", "Node framework preset (next, nuxt, sveltekit, astro, remix, vite), or an app type: wordpress, symfony, laravel-rust")
+	appsCreateCmd.Flags().String("framework", "", "Node framework preset (next, nuxt, sveltekit, astro, remix, vite), or an app type: wordpress, symfony, laravel-rust, laravel-go")
 	appsCreateCmd.Flags().Bool("wordpress", false, "WordPress from Git with zero-downtime releases (Cipi 5.23.0+); --docroot web for Bedrock")
 	appsCreateCmd.Flags().Bool("symfony", false, "Symfony from Git with zero-downtime releases (Cipi 5.23.0+)")
 	appsCreateCmd.Flags().Bool("rust", false, "Laravel Rust: compiled on deploy, blue/green (Cipi 5.23.0+, experimental)")
-	appsCreateCmd.Flags().Bool("no-db", false, "No database with the app (WordPress, Symfony, Laravel Rust, custom, Node)")
+	appsCreateCmd.Flags().Bool("go", false, "Laravel Go: go build on deploy, blue/green (Cipi 5.25.0+, experimental)")
+	appsCreateCmd.Flags().String("go-main", "", "Laravel Go: the main package when it is not the repository's root, e.g. ./cmd/server")
+	appsCreateCmd.Flags().Bool("no-db", false, "No database with the app (WordPress, Symfony, Laravel Rust, Laravel Go, custom, Node)")
 	appsCreateCmd.Flags().Bool("public", false, "The repository is a public one that is not yours: read over https, no webhook — deploys when asked (Cipi 5.24.0+)")
-	appsCreateCmd.Flags().Bool("no-queue", false, "Laravel Rust: no queue worker")
-	appsCreateCmd.Flags().Bool("no-scheduler", false, "Laravel Rust: no scheduler")
-	appsCreateCmd.Flags().Bool("ssr", false, "Laravel Rust: Inertia server-side rendering, a Node process beside the app (one app per server)")
+	appsCreateCmd.Flags().Bool("no-queue", false, "Laravel Rust, Laravel Go: no queue worker")
+	appsCreateCmd.Flags().Bool("no-scheduler", false, "Laravel Rust, Laravel Go: no scheduler")
+	appsCreateCmd.Flags().Bool("ssr", false, "Laravel Rust, Laravel Go: Inertia server-side rendering, a Node process beside the app (Laravel Rust: one app per server)")
 	appsCreateCmd.Flags().String("worker", "", "Symfony: Messenger transports to run a worker for, e.g. async or high,async")
 	appsCreateCmd.Flags().Lookup("worker").NoOptDefVal = "async"
 	appsCreateCmd.Flags().Bool("scheduler", false, "Symfony: a worker on the Scheduler's transport (scheduler_default)")
@@ -988,9 +1005,10 @@ func init() {
 	appsCreateCmd.Flags().String("node-build", "", `Laravel asset build run inside every deploy, e.g. "npm ci && npm run build" (Cipi 5.6.0+ / API 1.34+; not for custom/Node apps)`)
 	appsCreateCmd.Flags().String("env", "", "environment label: production (default), staging, …")
 
-	appsEditCmd.Flags().String("queue", "", "Laravel Rust apps: the queue worker, on or off")
-	appsEditCmd.Flags().String("scheduler", "", "Laravel Rust apps: the scheduler, on or off")
-	appsEditCmd.Flags().String("ssr", "", "Laravel Rust apps: Inertia server-side rendering, on or off (takes effect on the next deploy)")
+	appsEditCmd.Flags().String("queue", "", "Laravel Rust and Laravel Go apps: the queue worker, on or off")
+	appsEditCmd.Flags().String("scheduler", "", "Laravel Rust and Laravel Go apps: the scheduler, on or off")
+	appsEditCmd.Flags().String("ssr", "", "Laravel Rust and Laravel Go apps: Inertia server-side rendering, on or off (takes effect on the next deploy)")
+	appsEditCmd.Flags().String("go-main", "", "Laravel Go apps: the main package, e.g. ./cmd/server (. for the repository's root)")
 	appsEditCmd.Flags().String("php", "", "PHP version")
 	appsEditCmd.Flags().String("repository", "", "Git repository SSH URL")
 	appsEditCmd.Flags().Bool("public", false, "The repository is a public one that is not yours: read over https, no deploy key, no webhook (Cipi 5.24.0+)")
@@ -1007,7 +1025,7 @@ func init() {
 
 	appsDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation")
 
-	appsLogsCmd.Flags().StringP("type", "t", "all", "Log type (all, app, nginx, php, worker, deploy, laravel, symfony, wordpress, node, rust)")
+	appsLogsCmd.Flags().StringP("type", "t", "all", "Log type (all, app, nginx, php, worker, deploy, laravel, symfony, wordpress, node, rust, go)")
 	appsLogsCmd.Flags().IntP("page", "p", 1, "Page number (1 = most recent lines)")
 	appsLogsCmd.Flags().Int("per-page", 50, "Lines per log file per page (max 1000)")
 

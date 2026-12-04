@@ -118,7 +118,7 @@ cipi-cli apps list                          List all applications (ENV column: e
 cipi-cli apps show <name>                   Show application details
 cipi-cli apps create [flags]                Create a new application
                                             --custom / --node: --db NAME creates a database with the app and links it
-                                            --wordpress / --symfony / --rust: WordPress, Symfony, Laravel Rust from Git
+                                            --wordpress / --symfony / --rust / --go: WordPress, Symfony, Laravel Rust, Laravel Go from Git
                                             (5.18.0+; --engine picks its engine). A Laravel app has its own.
 cipi-cli apps edit <name> [flags]           Edit an application
 cipi-cli apps delete <name> [-y]            Delete an application
@@ -145,7 +145,7 @@ Alias: `app` → `apps`.
 
 **Create flags:** `--user`, `--domain`, `--php`, `--repository`, `--branch`, `--custom`, `--docroot`, `--engine`, `--octane`, `--node`, `--framework`, `--node-version`, `--build`, `--start`, `--output`, `--health-path` (Node apps take no `--php`), `--node-build` (Laravel apps only: the asset build run inside every deploy before go-live, e.g. `--node-build "npm ci && npm run build"`; must start with npm/npx/yarn/pnpm/bun/node, `&&` and `;` allowed, no pipes/redirects/backticks/`$( )`, max 200 chars; requires Cipi 5.6.0+ / API 1.34+). The interactive flow offers an optional build command prompt for Laravel apps.
 
-**WordPress, Symfony and Laravel Rust** (Cipi 5.23.0+ / API 1.52+): `apps create --wordpress`, `--symfony` or `--rust` (the same as `--framework wordpress|symfony|laravel-rust`). Each deploys from Git with zero downtime, so `--repository` is required, as for a Laravel app — a site uploaded over SFTP, with no repository, is `--custom`. WordPress: `--docroot web` for Bedrock, a MySQL/MariaDB database named like the app unless `--db NAME` or `--no-db`. Symfony: a database named like the app unless `--db NAME` or `--no-db` (`--engine` names its engine); `--worker` (the `async` transport, or `--worker=high,async`) and `--scheduler` make its Messenger workers with the app. Laravel Rust (experimental): a database unless `--no-db`, a queue worker and the scheduler unless `--no-queue` / `--no-scheduler`, `--ssr` for Inertia server-side rendering (one app per server); later `apps edit <name> --queue on|off --scheduler on|off --ssr on|off`. `apps list` has a `TYPE` column and `apps show` a `Type` line. Combinations the server would refuse (`--wordpress --custom`, `--rust --start …`) are refused before anything is sent.
+**WordPress, Symfony and Laravel Rust** (Cipi 5.23.0+ / API 1.52+): `apps create --wordpress`, `--symfony` or `--rust` (the same as `--framework wordpress|symfony|laravel-rust`). Each deploys from Git with zero downtime, so `--repository` is required, as for a Laravel app — a site uploaded over SFTP, with no repository, is `--custom`. WordPress: `--docroot web` for Bedrock, a MySQL/MariaDB database named like the app unless `--db NAME` or `--no-db`. Symfony: a database named like the app unless `--db NAME` or `--no-db` (`--engine` names its engine); `--worker` (the `async` transport, or `--worker=high,async`) and `--scheduler` make its Messenger workers with the app. Laravel Rust (experimental): a database unless `--no-db`, a queue worker and the scheduler unless `--no-queue` / `--no-scheduler`, `--ssr` for Inertia server-side rendering (one app per server); later `apps edit <name> --queue on|off --scheduler on|off --ssr on|off`. **Laravel Go** (experimental; Cipi 5.25.0+ / API 1.54+): `apps create --go` (or `--framework laravel-go`) takes what `--rust` takes — built with `go build` at every deploy, switched blue/green — `--ssr` gives each app an SSR server on a port of its own, and `--go-main ./cmd/server` names the main package when it is not the repository's root (`apps edit <name> --go-main …` later); `apps logs <name> --type go` reads its log. `apps list` has a `TYPE` column and `apps show` a `Type` line. Combinations the server would refuse (`--wordpress --custom`, `--rust --start …`) are refused before anything is sent.
 
 **Environments:** `--env` labels the environment of an app — `production` (the default), `staging` or any label of 1 to 32 lowercase letters, digits, `-` or `_` (`apps create --env staging`, `apps edit <name> --env staging`; the CLI rejects anything else before calling the server). `apps list` shows it in the ENV column and `apps show` as Environment (`production` when the server sends none), and it selects the file the `yml` commands read: `cipi-<env>.yml` first, then `cipi.yml`. Requires Cipi 5.8.0+ / API 1.36+; older servers drop the field, so after create/edit the CLI reads the app back and warns when the label did not stick.
 
@@ -228,9 +228,24 @@ Requires Cipi 5.6.4+, API 1.35+ and the `yml-view` (plan, auto status) / `yml-ma
 ### SSL
 
 ```
-cipi-cli ssl install <app>                  Install Let's Encrypt certificate
+cipi-cli ssl install <app>                  Install Let's Encrypt certificate [--replace-custom]
 cipi-cli ssl force <app>                    Re-apply HTTP → HTTPS redirect (4.8+)
+cipi-cli ssl custom show <app>              The certificate of its own an app has: names, issuer, expiry (5.25.0+)
+cipi-cli ssl custom install <app>           Install one, or the next one over it: --cert --key [--chain] (5.25.0+)
+cipi-cli ssl custom remove <app>            Remove it: back to Let's Encrypt [-y] (5.25.0+)
 ```
+
+**A certificate of your own** — bought from a CA, issued by a company's CA, made by hand — is served instead of the Let's Encrypt one (Cipi 5.25.0+, cipi/api 1.54+, ability `ssl-manage`):
+
+```
+cipi-cli ssl custom install myapp --cert fullchain.pem --key privkey.pem
+cipi-cli ssl custom install myapp --cert cert.pem --key key.pem --chain ca-bundle.pem
+cipi-cli ssl custom show myapp
+```
+
+`--cert` is the certificate in PEM with its chain after it, `--key` its private key without a passphrase, `--chain` the CA's certificates when they are a file of their own. The files are read on your machine and sent in one request; the server hands the key to Cipi on standard input and keeps it nowhere else — it is never queued and never returned. What can be told from the files is refused before anything is sent (a key where the certificate goes, a key with a passphrase, a `.p12`); the server checks the rest — the key is the certificate's, the dates, the app's domain — and its refusal is the error, in its words. What it only warns about is printed after the result: an alias the certificate does not cover, an expiry within 30 days, a missing chain.
+
+Nothing renews such a certificate: `ssl custom show` says how many days are left, and the next one is installed the same way. The Let's Encrypt certificate the app had stays on the server and keeps renewing — it is what `ssl custom remove` goes back to. `ssl install` leaves an app served with a certificate of your own as it is, and says so; `ssl install <app> --replace-custom` issues Let's Encrypt's over it.
 
 ### WWW redirects
 
@@ -558,6 +573,9 @@ cipi-cli node remove <major> [-y]           Remove a Node major (5.9.0+)
 cipi-cli rust status                        The Rust toolchain, pinned toolchains, Laravel Rust apps (5.23.0+)
 cipi-cli rust install | update | prune      Stable Rust; the latest stable; remove toolchains no app builds with
 cipi-cli rust clean <app>                   Remove a Laravel Rust app's build cache
+cipi-cli go status                          The server's Go, the Laravel Go apps and the Go each runs on (5.25.0+)
+cipi-cli go install | update                The latest stable Go; apps are rebuilt by their next deploy
+cipi-cli go clean <app>                     Remove a Laravel Go app's module cache and build cache
 cipi-cli monitor                            System monitor checks (5.3.0+)
 cipi-cli packages                           Optional host packages: the catalog and what is installed
 cipi-cli packages install <id>              Install an entry, e.g. browsershot, libreoffice (5.14.0+)
@@ -814,6 +832,8 @@ A token only has the abilities it was created with: a feature added later (backu
 | Update policy (`updates`) | 5.18.0 | 1.48+ (`updates-view`, `updates-manage`) |
 | WordPress, Symfony and Laravel Rust apps (`apps create --wordpress/--symfony/--rust`, `--no-db`, `--worker`, `--scheduler`, `--ssr`, `apps edit --queue/--scheduler/--ssr`, `TYPE`) | 5.23.0 | 1.52+ |
 | The Rust toolchain (`rust status/install/update/prune/clean`) and names under a wildcard (`nginx wildcards`) | 5.23.0 | 1.52+ |
+| Laravel Go apps (`apps create --go`, `--go-main`, `apps logs --type go`) and the server's Go (`go status/install/update/clean`) | 5.25.0 | 1.54+ |
+| A certificate of your own (`ssl custom show/install/remove`, `ssl install --replace-custom`) | 5.25.0 | 1.54+ |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 

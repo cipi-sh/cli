@@ -14,18 +14,23 @@ const (
 	frameworkWordPress   = "wordpress"
 	frameworkSymfony     = "symfony"
 	frameworkLaravelRust = "laravel-rust"
+	frameworkLaravelGo   = "laravel-go"
 )
 
 // appTypeFlags is what `apps create` was given about the kind of app.
 type appTypeFlags struct {
 	WordPress, Symfony, Rust bool
-	Framework                string
-	Custom                   bool
-	Octane, Node             string
-	Start, Output            string
-	NoDB                     bool
-	DB                       string
-	NoQueue, NoScheduler     bool
+	// Go: a Laravel Go app. GoMain: its main package when it is not the
+	// repository's root (./cmd/server).
+	Go                   bool
+	GoMain               string
+	Framework            string
+	Custom               bool
+	Octane, Node         string
+	Start, Output        string
+	NoDB                 bool
+	DB                   string
+	NoQueue, NoScheduler bool
 	// SSR: a Laravel Rust app's Inertia server-side rendering. Worker and
 	// Scheduler: a Symfony app's Messenger workers, made with the app.
 	SSR, Scheduler bool
@@ -44,6 +49,8 @@ func appFrameworkLabel(framework string) string {
 		return "Symfony"
 	case frameworkLaravelRust:
 		return "Laravel Rust"
+	case frameworkLaravelGo:
+		return "Laravel Go"
 	}
 	return framework
 }
@@ -51,7 +58,28 @@ func appFrameworkLabel(framework string) string {
 // isAppTypeFramework reports whether a framework is an app type of its own,
 // not a Node preset (next, nuxt, vite…).
 func isAppTypeFramework(framework string) bool {
-	return framework == frameworkWordPress || framework == frameworkSymfony || framework == frameworkLaravelRust
+	return framework == frameworkWordPress || framework == frameworkSymfony || isCompiledFramework(framework)
+}
+
+// isCompiledFramework reports a Laravel Rust or a Laravel Go app: a binary
+// built at every deploy and switched blue/green, with a queue worker, a
+// scheduler and Inertia SSR of its own.
+func isCompiledFramework(framework string) bool {
+	return framework == frameworkLaravelRust || framework == frameworkLaravelGo
+}
+
+// goMainPackage is what --go-main takes: a directory of the repository.
+var goMainPackage = regexp.MustCompile(`^\./[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}$`)
+
+// goMainError says what is wrong with a --go-main, or nil.
+func goMainError(main string) error {
+	if main == "" || main == "." {
+		return nil
+	}
+	if !goMainPackage.MatchString(main) || strings.Contains(main, "..") {
+		return fmt.Errorf("--go-main takes the main package as a directory of the repository, e.g. ./cmd/server")
+	}
+	return nil
 }
 
 // resolveAppType turns --wordpress / --symfony / --rust / --framework into the
@@ -70,8 +98,11 @@ func resolveAppType(f appTypeFlags) (string, error) {
 	if f.Rust {
 		picked = append(picked, frameworkLaravelRust)
 	}
+	if f.Go {
+		picked = append(picked, frameworkLaravelGo)
+	}
 	if len(picked) > 1 {
-		return "", fmt.Errorf("--wordpress, --symfony and --rust exclude each other")
+		return "", fmt.Errorf("--wordpress, --symfony, --rust and --go exclude each other")
 	}
 	if len(picked) == 1 {
 		if framework != "" && framework != picked[0] {
@@ -79,9 +110,12 @@ func resolveAppType(f appTypeFlags) (string, error) {
 		}
 		framework = picked[0]
 	}
+	if f.GoMain != "" && framework != frameworkLaravelGo {
+		return "", fmt.Errorf("--go-main is for Laravel Go apps (--go)")
+	}
 	if !isAppTypeFramework(framework) {
 		if f.NoQueue || f.NoScheduler || f.SSR {
-			return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust apps (--rust)")
+			return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust and Laravel Go apps (--rust, --go)")
 		}
 		if f.Worker != "" || f.Scheduler {
 			return "", fmt.Errorf("--worker and --scheduler are for Symfony apps (--symfony)")
@@ -97,15 +131,18 @@ func resolveAppType(f appTypeFlags) (string, error) {
 	if f.NoDB && strings.TrimSpace(f.DB) != "" {
 		return "", fmt.Errorf("--db and --no-db exclude each other")
 	}
-	if framework == frameworkLaravelRust {
+	if isCompiledFramework(framework) {
 		if f.Node != "" && f.Node != "ssr" {
-			return "", fmt.Errorf("--rust cannot be combined with --node %s: a Laravel Rust app is a server", f.Node)
+			return "", fmt.Errorf("--%s cannot be combined with --node %s: a %s app is a server", flag, f.Node, label)
 		}
 		if f.Start != "" || f.Output != "" {
-			return "", fmt.Errorf("--start and --output are not for Laravel Rust apps: the app starts the binary Cipi builds")
+			return "", fmt.Errorf("--start and --output are not for %s apps: the app starts the binary Cipi builds", label)
 		}
 		if f.Worker != "" || f.Scheduler {
-			return "", fmt.Errorf("--worker and --scheduler are for Symfony apps: a Laravel Rust app has its queue worker and scheduler on (--no-queue, --no-scheduler)")
+			return "", fmt.Errorf("--worker and --scheduler are for Symfony apps: a %s app has its queue worker and scheduler on (--no-queue, --no-scheduler)", label)
+		}
+		if err := goMainError(f.GoMain); err != nil {
+			return "", err
 		}
 		return framework, nil
 	}
@@ -113,7 +150,7 @@ func resolveAppType(f appTypeFlags) (string, error) {
 		return "", fmt.Errorf("--%s cannot be combined with --node: a %s app is served by PHP-FPM", flag, label)
 	}
 	if f.NoQueue || f.NoScheduler || f.SSR {
-		return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust apps (--rust)")
+		return "", fmt.Errorf("--no-queue, --no-scheduler and --ssr are for Laravel Rust and Laravel Go apps (--rust, --go)")
 	}
 	if framework != frameworkSymfony && (f.Worker != "" || f.Scheduler) {
 		return "", fmt.Errorf("--worker and --scheduler are for Symfony apps: WordPress's cron already runs from the app's crontab")
@@ -128,6 +165,9 @@ func flagOfFramework(framework string) string {
 	if framework == frameworkLaravelRust {
 		return "rust"
 	}
+	if framework == frameworkLaravelGo {
+		return "go"
+	}
 	return framework
 }
 
@@ -141,7 +181,7 @@ func appTypeBody(body map[string]interface{}, framework, docroot string, f appTy
 		return
 	}
 	body["framework"] = framework
-	if framework != frameworkLaravelRust {
+	if !isCompiledFramework(framework) {
 		if docroot != "" {
 			body["docroot"] = docroot
 		}
@@ -163,6 +203,9 @@ func appTypeBody(body map[string]interface{}, framework, docroot string, f appTy
 	}
 	if f.SSR {
 		body["ssr"] = true
+	}
+	if framework == frameworkLaravelGo && f.GoMain != "" && f.GoMain != "." {
+		body["go_main"] = f.GoMain
 	}
 }
 
