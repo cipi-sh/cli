@@ -445,6 +445,38 @@ repository.
 		if env != "" {
 			body["env"] = env
 		}
+		// Directories kept between releases, and the switch of an app with a server of
+		// its own (Cipi 5.26.0+ / API 1.55+): sent only when given.
+		if v, _ := cmd.Flags().GetString("shared-dirs"); strings.TrimSpace(v) != "" {
+			dirs, err := sharedDirsArg(v)
+			if err != nil {
+				output.Error("%s", err)
+				return err
+			}
+			if custom && framework == "" {
+				err := fmt.Errorf("--shared-dirs is for apps deployed in releases: a custom app's folder is the app")
+				output.Error("%s", err)
+				return err
+			}
+			if len(dirs) > 0 {
+				body["shared_dirs"] = dirs
+			}
+		}
+		if v, _ := cmd.Flags().GetString("switch"); strings.TrimSpace(v) != "" {
+			sw, err := switchArg(v)
+			if err != nil {
+				output.Error("%s", err)
+				return err
+			}
+			if !isRust && nodeMode != "ssr" {
+				err := fmt.Errorf("--switch is for apps that run a server of their own: --node ssr, --rust, --go")
+				output.Error("%s", err)
+				return err
+			}
+			if sw == "recreate" {
+				body["switch"] = sw
+			}
+		}
 
 		output.Info("Creating app '%s'...", user)
 		job, err := client.DoAsyncAndWaitResult("POST", "/api/apps", body)
@@ -484,6 +516,10 @@ and/or Node settings.
 
 Pass at least one flag: --php, --repository, --branch, --domain, --env, or a
 Node flag (--node, --node-version, --build, --start, --output, --health-path).
+--shared-dirs sets the directories kept between releases beyond what the type
+shares — the whole list, "none" for only what the type shares — and --switch
+(bluegreen or recreate) how a deploy of Node SSR, Laravel Rust or Laravel Go
+moves to the new release (Cipi 5.26.0+ / API 1.55+; on the next deploy).
 --node-version also pins a Laravel app to a Node major ('default' unpins it).
 A Laravel Rust or Laravel Go app takes --queue on|off and --scheduler on|off
 (its queue worker and its scheduler), and --build, --health-path and
@@ -576,6 +612,25 @@ whether the deploy key can read the repository (and the fix to run if not).
 		if env != "" {
 			body["env"] = env
 		}
+		// The whole list of directories kept between releases ("none": only what the
+		// type shares) and the switch (Cipi 5.26.0+ / API 1.55+).
+		if cmd.Flags().Changed("shared-dirs") {
+			v, _ := cmd.Flags().GetString("shared-dirs")
+			dirs, err := sharedDirsArg(v)
+			if err != nil {
+				output.Error("%s", err)
+				return err
+			}
+			body["shared_dirs"] = dirs
+		}
+		if v, _ := cmd.Flags().GetString("switch"); strings.TrimSpace(v) != "" {
+			sw, err := switchArg(v)
+			if err != nil {
+				output.Error("%s", err)
+				return err
+			}
+			body["switch"] = sw
+		}
 		// --public / --no-public: the repository is somebody else's public one, or yours again.
 		public, _ := cmd.Flags().GetBool("public")
 		noPublic, _ := cmd.Flags().GetBool("no-public")
@@ -592,7 +647,7 @@ whether the deploy key can read the repository (and the fix to run if not).
 		}
 
 		if len(body) == 0 {
-			output.Error("No fields to update — use --php, --repository, --branch, --domain, --env, Node flags, or --queue / --scheduler")
+			output.Error("No fields to update — use --php, --repository, --branch, --domain, --env, --shared-dirs, --switch, Node flags, or --queue / --scheduler")
 			return fmt.Errorf("no fields specified")
 		}
 
@@ -834,6 +889,12 @@ func printAppExtras(app map[string]interface{}) {
 	}
 	if dbs := appDatabases(app); len(dbs) > 0 {
 		output.KeyValue(nil, "Databases", strings.Join(dbs, ", "))
+	}
+	if shared, ok := appSharedSummary(app); ok {
+		output.KeyValue(nil, "Shared dirs", shared)
+	}
+	if sw, ok := app["switch"].(string); ok && sw != "" {
+		output.KeyValue(nil, "Deploy switch", sw)
 	}
 }
 
