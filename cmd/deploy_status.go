@@ -175,7 +175,7 @@ ability.
 			fmt.Println()
 			return nil
 		}
-		t := output.NewTable("STARTED", "KIND", "RESULT", "RELEASE", "DURATION", "TRIGGER", "BRANCH")
+		t := output.NewTable("STARTED", "KIND", "RESULT", "RELEASE", "DURATION", "TRIGGER", "BRANCH", "COMMIT")
 		for _, run := range data.Runs {
 			t.Row(
 				str(run, "started_at"),
@@ -185,6 +185,7 @@ ability.
 				deployRunDuration(run),
 				str(run, "trigger"),
 				str(run, "branch"),
+				deployRunCommit(run),
 			)
 		}
 		t.Flush()
@@ -248,7 +249,7 @@ ability.
 		}
 		sort.Strings(names)
 
-		t := output.NewTable("APP", "RESULT", "KIND", "RELEASE", "DURATION", "TRIGGER", "FINISHED")
+		t := output.NewTable("APP", "RESULT", "KIND", "RELEASE", "DURATION", "TRIGGER", "FINISHED", "COMMIT")
 		for _, name := range names {
 			run := apps[name]
 			if run == nil {
@@ -263,6 +264,7 @@ ability.
 				deployRunDuration(run),
 				str(run, "trigger"),
 				str(run, "finished_at"),
+				deployRunCommit(run),
 			)
 		}
 		t.Flush()
