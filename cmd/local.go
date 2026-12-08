@@ -49,7 +49,7 @@ func localFail(err error) error {
 	return err
 }
 
-func onOff(ok bool, detail string) string {
+func checkMark(ok bool, detail string) string {
 	mark := "✓"
 	if !ok {
 		mark = "✗"
@@ -75,10 +75,10 @@ var localStatusCmd = &cobra.Command{
 		}
 		output.Header("Local environment")
 		output.KeyValue(nil, "cipid", s.Version)
-		output.KeyValue(nil, "Domains", "*."+s.TLD+"  "+onOff(s.DNS.OK, s.DNS.Detail))
-		output.KeyValue(nil, "HTTPS", onOff(s.CA.OK, s.CA.Detail))
-		output.KeyValue(nil, "Proxy", onOff(s.Proxy.OK, s.Proxy.Detail))
-		output.KeyValue(nil, "Data volume", onOff(s.DataVolume.OK, s.DataVolume.Detail))
+		output.KeyValue(nil, "Domains", "*."+s.TLD+"  "+checkMark(s.DNS.OK, s.DNS.Detail))
+		output.KeyValue(nil, "HTTPS", checkMark(s.CA.OK, s.CA.Detail))
+		output.KeyValue(nil, "Proxy", checkMark(s.Proxy.OK, s.Proxy.Detail))
+		output.KeyValue(nil, "Data volume", checkMark(s.DataVolume.OK, s.DataVolume.Detail))
 		output.KeyValue(nil, "PHP", s.PHP.Default+" (default) · installed "+strings.Join(s.PHP.Installed, ", "))
 		output.KeyValue(nil, "Sites", fmt.Sprintf("%d", s.Sites))
 		if len(s.Services) > 0 {
