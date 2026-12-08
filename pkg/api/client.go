@@ -13,15 +13,43 @@ import (
 	"strings"
 	"time"
 
-	"github.com/briandowns/spinner"
-	"github.com/cipi-sh/cli/internal/config"
-	"github.com/cipi-sh/cli/internal/output"
+	"github.com/cipi-sh/cli/pkg/config"
 )
 
 type Client struct {
 	BaseURL    string
 	Token      string
 	HTTPClient *http.Client
+
+	// Reporter is told about async jobs. Nil uses DefaultReporter.
+	Reporter Reporter
+}
+
+// Reporter is told about the long-running work of a client: cipi-cli shows a
+// spinner, a program that embeds the package (Cipi Desktop's cipid) its own
+// progress, or nothing. The package itself never writes to the terminal.
+type Reporter interface {
+	// JobDispatched is called once an async job has an id.
+	JobDispatched(jobID string)
+	// WaitStarted is called before a job is polled; the function it returns
+	// is called once the wait ends, however it ends.
+	WaitStarted(jobID string) (done func())
+}
+
+// DefaultReporter is used by clients without a Reporter of their own. It is
+// silent; cipi-cli replaces it with a spinner at start-up.
+var DefaultReporter Reporter = silentReporter{}
+
+type silentReporter struct{}
+
+func (silentReporter) JobDispatched(string)      {}
+func (silentReporter) WaitStarted(string) func() { return func() {} }
+
+func (c *Client) reporter() Reporter {
+	if c.Reporter != nil {
+		return c.Reporter
+	}
+	return DefaultReporter
 }
 
 type APIError struct {
@@ -462,11 +490,8 @@ func (c *Client) WaitForJob(jobID string) (*JobStatus, error) {
 
 // WaitForJobFor polls a job until it ends, or until wait has passed.
 func (c *Client) WaitForJobFor(jobID string, wait time.Duration) (*JobStatus, error) {
-	s := spinner.New(spinner.CharSets[14], 120*time.Millisecond)
-	s.Suffix = "  Processing..."
-	s.Color("cyan")
-	s.Start()
-	defer s.Stop()
+	done := c.reporter().WaitStarted(jobID)
+	defer done()
 
 	deadline := jobNow().Add(wait)
 	for i := 0; ; i++ {
@@ -474,10 +499,8 @@ func (c *Client) WaitForJobFor(jobID string, wait time.Duration) (*JobStatus, er
 		if err == nil {
 			switch job.Status {
 			case "completed", "success", "finished":
-				s.Stop()
 				return job, nil
 			case "failed", "error":
-				s.Stop()
 				return job, fmt.Errorf("%s", job.FailureMessage())
 			}
 		}
@@ -523,7 +546,7 @@ func (c *Client) DoAsyncAndWaitResultFor(method, path string, body interface{}, 
 		return nil, nil
 	}
 
-	output.Info("Job dispatched: %s", async.JobIDString())
+	c.reporter().JobDispatched(async.JobIDString())
 
 	return c.WaitForJobFor(async.JobIDString(), wait)
 }

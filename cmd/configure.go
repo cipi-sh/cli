@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cipi-sh/cli/internal/config"
 	"github.com/cipi-sh/cli/internal/output"
+	"github.com/cipi-sh/cli/pkg/config"
 	"github.com/spf13/cobra"
 )
 
@@ -293,6 +293,7 @@ func showProfile(name string) error {
 			"profile":  name,
 			"endpoint": profile.Endpoint,
 			"token":    maskToken(profile.Token),
+			"stored":   config.TokenLocation(name),
 			"default":  name == defaultProfile,
 			"path":     config.Path(),
 		})
@@ -307,6 +308,9 @@ func showProfile(name string) error {
 	output.KeyValue(nil, "Config file", config.Path())
 	output.KeyValue(nil, "Endpoint", profile.Endpoint)
 	output.KeyValue(nil, "Token", maskToken(profile.Token))
+	if config.TokenLocation(name) == config.TokenRefKeychain {
+		output.KeyValue(nil, "Token stored in", "macOS Keychain")
+	}
 	fmt.Println()
 	output.Info("Target this server:  cipi-cli %s apps list", name)
 	fmt.Println()

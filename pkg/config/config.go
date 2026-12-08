@@ -19,7 +19,16 @@ var profileNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 type Profile struct {
 	Endpoint string `json:"endpoint"`
-	Token    string `json:"token"`
+	Token    string `json:"token,omitempty"`
+	// TokenRef is "keychain" when the token is kept in the macOS Keychain
+	// (service KeychainService, account = profile name) instead of Token.
+	TokenRef string `json:"token_ref,omitempty"`
+}
+
+// reservedProfileNames are words cipi-cli reads as commands, never as a
+// server: "local" is the namespace of the local environment (Cipi Desktop).
+var reservedProfileNames = map[string]struct{}{
+	"local": {},
 }
 
 type fileConfig struct {
@@ -60,6 +69,9 @@ func ValidateProfileName(name string) error {
 	}
 	if !profileNamePattern.MatchString(name) {
 		return fmt.Errorf("invalid profile name %q — use letters, numbers, hyphens, and underscores", name)
+	}
+	if _, reserved := reservedProfileNames[strings.ToLower(name)]; reserved {
+		return fmt.Errorf("%q is reserved by cipi-cli — pick another profile name", name)
 	}
 	return nil
 }
@@ -111,10 +123,26 @@ func profileByName(fc *fileConfig, name string) (*Profile, string, error) {
 	if !ok {
 		return nil, "", fmt.Errorf("server profile %q not found — run 'cipi-cli profiles' to list servers", name)
 	}
+	if err := resolveToken(name, &profile); err != nil {
+		return nil, "", err
+	}
 	if profile.Endpoint == "" || profile.Token == "" {
 		return nil, "", fmt.Errorf("server profile %q is incomplete — run 'cipi-cli configure --profile %s' or 'cipi-cli profiles add %s'", name, name, name)
 	}
 	return &profile, name, nil
+}
+
+// resolveToken fills Token from the Keychain for a profile that keeps it there.
+func resolveToken(name string, profile *Profile) error {
+	if profile.TokenRef != TokenRefKeychain || profile.Token != "" {
+		return nil
+	}
+	token, err := keychain.Get(name)
+	if err != nil {
+		return err
+	}
+	profile.Token = token
+	return nil
 }
 
 func readFile() (*fileConfig, error) {
@@ -200,12 +228,62 @@ func SaveProfile(name string, profile *Profile) error {
 		fc = &fileConfig{Profiles: make(map[string]Profile)}
 	}
 
-	fc.Profiles[name] = *profile
+	stored := Profile{Endpoint: profile.Endpoint, Token: profile.Token}
+	if KeychainEnabled() {
+		if err := keychain.Set(name, profile.Token); err != nil {
+			return err
+		}
+		stored = Profile{Endpoint: profile.Endpoint, TokenRef: TokenRefKeychain}
+	}
+
+	fc.Profiles[name] = stored
 	if fc.Default == "" && len(fc.Profiles) == 1 {
 		fc.Default = name
 	}
 
 	return writeFile(fc)
+}
+
+// MoveTokensToKeychain moves every token still written in config.json into
+// the Keychain, and returns the profiles it moved. On a system without a
+// Keychain it returns ErrKeychainUnavailable.
+func MoveTokensToKeychain() ([]string, error) {
+	if !KeychainEnabled() {
+		return nil, ErrKeychainUnavailable
+	}
+	fc, err := readFile()
+	if err != nil {
+		return nil, err
+	}
+
+	var moved []string
+	for name, p := range fc.Profiles {
+		if p.Token == "" {
+			continue
+		}
+		if err := keychain.Set(name, p.Token); err != nil {
+			return moved, err
+		}
+		fc.Profiles[name] = Profile{Endpoint: p.Endpoint, TokenRef: TokenRefKeychain}
+		moved = append(moved, name)
+	}
+	sort.Strings(moved)
+	if len(moved) == 0 {
+		return nil, nil
+	}
+	return moved, writeFile(fc)
+}
+
+// TokenLocation says where a profile keeps its token: "keychain" or "config".
+func TokenLocation(name string) string {
+	fc, err := readFile()
+	if err != nil {
+		return ""
+	}
+	if fc.Profiles[name].TokenRef == TokenRefKeychain {
+		return TokenRefKeychain
+	}
+	return "config"
 }
 
 func ListProfiles() ([]string, string, error) {
@@ -236,6 +314,9 @@ func GetProfile(name string) (*Profile, error) {
 	if !ok {
 		return nil, fmt.Errorf("server profile %q not found — run 'cipi-cli profiles'", name)
 	}
+	if err := resolveToken(name, &profile); err != nil {
+		return nil, err
+	}
 	return &profile, nil
 }
 
@@ -253,6 +334,11 @@ func DeleteProfile(name string) error {
 		return fmt.Errorf("server profile %q not found — run 'cipi-cli profiles'", name)
 	}
 
+	if fc.Profiles[name].TokenRef == TokenRefKeychain {
+		if err := keychain.Delete(name); err != nil {
+			return err
+		}
+	}
 	delete(fc.Profiles, name)
 	if fc.Default == name {
 		fc.Default = ""

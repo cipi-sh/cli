@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cipi-sh/cli/internal/api"
-	"github.com/cipi-sh/cli/internal/config"
+	"github.com/cipi-sh/cli/pkg/api"
+	"github.com/cipi-sh/cli/pkg/config"
 )
 
 const (

@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/cipi-sh/cli/internal/config"
+	"github.com/cipi-sh/cli/pkg/config"
 )
 
 var reservedRootCommands = map[string]struct{}{

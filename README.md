@@ -60,7 +60,7 @@ You will be prompted for:
 - **API endpoint** — the URL of your Cipi API (e.g. `https://api.example.com`)
 - **Token** — the Sanctum token from the server
 
-Credentials are stored per profile in `~/.cipi/config.json` (permissions `0600`).  
+Profiles are stored in `~/.cipi/config.json` (permissions `0600`). **On macOS the token is kept in the login Keychain** (service `sh.cipi.cli`, one item per profile) and `config.json` holds only the endpoint — Cipi Desktop reads the same items, so a server added in one is there in the other. Move the tokens of older profiles with `cipi-cli profiles keychain`; set `CIPI_NO_KEYCHAIN=1` to keep them in the file. On Linux the token stays in the file.  
 Omitting the profile name does **not** write silently to `default` — you will be asked.
 
 Non-interactive:
@@ -108,6 +108,35 @@ cipi-cli profiles --help
 cipi-cli apps --help
 cipi-cli deploy --help
 ```
+
+## Local environment (Cipi Desktop)
+
+On a Mac with Cipi Desktop, `cipi-cli local` drives the local environment run by its daemon, `cipid`: every project on `https://<name>.test` with the PHP version its `cipi.yml` asks for, next to MariaDB, MySQL, PostgreSQL, Valkey and a mail catcher matched to your servers. `local` is a reserved word — no profile can be called that.
+
+```bash
+cipi-cli local status                 # DNS, HTTPS, proxy, PHP, services
+cipi-cli local link                   # this folder on https://<folder>.test
+cipi-cli local park ~/Code            # every folder in ~/Code on <folder>.test
+cipi-cli local sites                  # what is served, its PHP and where it comes from
+cipi-cli local php                    # this site's PHP: cipi.yml, .php-version, pin or default
+cipi-cli local php 8.5                # pin it ("auto" follows cipi.yml again)
+cipi-cli local use 8.6                # default PHP of the environment
+cipi-cli local services               # mariadb, mysql, pgsql, valkey, meilisearch, mail
+cipi-cli local start pgsql
+cipi-cli local db create shop --engine pgsql
+cipi-cli local bind prod shop         # this site deploys to "shop" on "prod"
+cipi-cli local open
+```
+
+cipid listens on `~/.cipi/local/cipid.sock` (`CIPI_LOCAL_SOCKET` to change it).
+
+## Using cipi-cli from Go
+
+The API client, the profiles and the local socket API are importable packages with no dependencies besides the standard library — Cipi Desktop's daemon is built on them:
+
+- `github.com/cipi-sh/cli/pkg/api` — the REST API client (`api.NewClientForProfile("prod")`); it never writes to the terminal, async jobs report through `api.Reporter`
+- `github.com/cipi-sh/cli/pkg/config` — profiles, with tokens in the macOS Keychain
+- `github.com/cipi-sh/cli/pkg/local` — the types and client of cipid's socket API
 
 ## Commands
 

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cipi-sh/cli/internal/api"
 	"github.com/cipi-sh/cli/internal/output"
+	"github.com/cipi-sh/cli/pkg/api"
 )
 
 func mustClient() (*api.Client, error) {
