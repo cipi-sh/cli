@@ -1,6 +1,10 @@
 package cmd
 
 import (
+	"strings"
+
+	"github.com/cipi-sh/cli/internal/output"
+	"github.com/cipi-sh/cli/pkg/config"
 	"github.com/spf13/cobra"
 )
 
@@ -127,10 +131,44 @@ After this:
 	},
 }
 
+var profilesKeychainCmd = &cobra.Command{
+	Use:   "keychain",
+	Short: "Move the tokens still in config.json into the macOS Keychain",
+	Long: `On macOS, new profiles keep their token in the login Keychain
+(service "` + config.KeychainService + `", one item per profile) and config.json
+keeps only the endpoint. Cipi Desktop reads the same items, so a server added
+in one is there in the other.
+
+This command moves the tokens of profiles added before into the Keychain.
+Set CIPI_NO_KEYCHAIN=1 to keep tokens in config.json instead.`,
+	Example: `  cipi-cli profiles keychain`,
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		moved, err := config.MoveTokensToKeychain()
+		if err != nil {
+			output.Error("%s", err)
+			return err
+		}
+		if jsonFlag {
+			if moved == nil {
+				moved = []string{}
+			}
+			output.PrintJSON(map[string]interface{}{"moved": moved})
+			return nil
+		}
+		if len(moved) == 0 {
+			output.Info("Every token is already in the Keychain.")
+			return nil
+		}
+		output.Success("Moved to the Keychain: %s", strings.Join(moved, ", "))
+		return nil
+	},
+}
+
 func init() {
 	profilesAddCmd.Flags().String("endpoint", "", "Cipi API endpoint URL")
 	profilesAddCmd.Flags().String("token", "", "API authentication token")
 	profilesDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation")
-	profilesCmd.AddCommand(profilesAddCmd, profilesListCmd, profilesShowCmd, profilesDeleteCmd, profilesDefaultCmd)
+	profilesCmd.AddCommand(profilesAddCmd, profilesListCmd, profilesShowCmd, profilesDeleteCmd, profilesDefaultCmd, profilesKeychainCmd)
 	rootCmd.AddCommand(profilesCmd)
 }

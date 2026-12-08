@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cipi-sh/cli/internal/api"
+	"github.com/cipi-sh/cli/pkg/api"
 )
 
 // Cipi 5.14.0 / cipi/api 1.44: an app's own nginx directives through the API.

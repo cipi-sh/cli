@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/cipi-sh/cli/internal/config"
 	"github.com/cipi-sh/cli/internal/output"
+	"github.com/cipi-sh/cli/pkg/config"
 	"github.com/spf13/cobra"
 )
 

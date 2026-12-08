@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cipi-sh/cli/internal/api"
+	"github.com/cipi-sh/cli/pkg/api"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )

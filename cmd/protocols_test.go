@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cipi-sh/cli/internal/api"
+	"github.com/cipi-sh/cli/pkg/api"
 )
 
 // Cipi 5.22.0 / cipi/api 1.51: HTTP/2 and HTTP/3, each one setting for the
