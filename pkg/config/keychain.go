@@ -35,3 +35,27 @@ type keychainBackend interface {
 }
 
 var keychain keychainBackend = systemKeychain{}
+
+// StoreToken keeps a profile's token in the Keychain, for programs that
+// keep the rest of a server's record themselves (Cipi Desktop). Use
+// SaveProfile to add a profile cipi-cli can use as well.
+func StoreToken(profile, token string) error {
+	if !KeychainEnabled() {
+		return ErrKeychainUnavailable
+	}
+	return keychain.Set(profile, token)
+}
+
+// ReadToken returns the token a profile keeps in the Keychain.
+func ReadToken(profile string) (string, error) {
+	if !keychainAvailable {
+		return "", ErrKeychainUnavailable
+	}
+	return keychain.Get(profile)
+}
+
+// ForgetToken removes a profile's token from the Keychain; a missing item is
+// no error.
+func ForgetToken(profile string) error {
+	return keychain.Delete(profile)
+}

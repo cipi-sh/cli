@@ -128,3 +128,20 @@ func TestReservedProfileName(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTokenFunctions(t *testing.T) {
+	mem := withHome(t, true)
+	if err := StoreToken("desk", "t-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadToken("desk"); err != nil || got != "t-1" {
+		t.Fatalf("ReadToken = %q, %v", got, err)
+	}
+	if err := ForgetToken("desk"); err != nil || len(mem) != 0 {
+		t.Fatalf("ForgetToken left %v, %v", mem, err)
+	}
+	keychainAvailable = false
+	if err := StoreToken("desk", "t"); err != ErrKeychainUnavailable {
+		t.Fatalf("want ErrKeychainUnavailable, got %v", err)
+	}
+}
