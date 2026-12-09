@@ -14,12 +14,19 @@ import (
 	"time"
 
 	"github.com/cipi-sh/cli/pkg/config"
+	"os"
+	"os/user"
 )
 
 type Client struct {
 	BaseURL    string
 	Token      string
 	HTTPClient *http.Client
+
+	// Actor is who, behind the token, is acting: sent as X-Cipi-Actor and
+	// kept by the panel's audit trail (cipi/api 1.57.0+) as claimed. Empty:
+	// not sent. NewClientFromProfile takes CIPI_ACTOR, else the OS user.
+	Actor string
 
 	// Reporter is told about async jobs. Nil uses DefaultReporter.
 	Reporter Reporter
@@ -188,7 +195,37 @@ func NewClientFromProfile(cfg *config.Profile) *Client {
 		HTTPClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
+		Actor: DefaultActor(),
 	}
+}
+
+// DefaultActor is CIPI_ACTOR, else "<OS user> (cipi-cli)": who the audit
+// trail of the panel says is behind the token. A program that embeds the
+// package sets Client.Actor itself.
+func DefaultActor() string {
+	if a := SanitizeActor(os.Getenv("CIPI_ACTOR")); a != "" {
+		return a
+	}
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return SanitizeActor(u.Username + " (cipi-cli)")
+	}
+	return "cipi-cli"
+}
+
+// SanitizeActor keeps one printable line of at most 190 characters — what
+// the API records, and never a header of its own.
+func SanitizeActor(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 190 {
+		s = string(r[:190])
+	}
+	return s
 }
 
 func (c *Client) request(method, path string, body interface{}) (*http.Response, error) {
@@ -213,6 +250,9 @@ func (c *Client) request(method, path string, body interface{}) (*http.Response,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if a := SanitizeActor(c.Actor); a != "" {
+		req.Header.Set("X-Cipi-Actor", a)
+	}
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
@@ -220,6 +260,30 @@ func (c *Client) request(method, path string, body interface{}) (*http.Response,
 	}
 
 	return resp, nil
+}
+
+// GetRaw is Get without decoding: the body as the API sent it — a document
+// with a media type of its own (an SBOM in CycloneDX or SPDX). Errors are
+// decoded as Get decodes them.
+func (c *Client) GetRaw(path string) ([]byte, error) {
+	resp, err := c.request("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("reading response: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		var apiErr APIError
+		if json.Unmarshal(data, &apiErr) == nil && (apiErr.Message != "" || apiErr.ErrorText != "") {
+			apiErr.Status = resp.StatusCode
+			return nil, &apiErr
+		}
+		return nil, fmt.Errorf("API error (HTTP %d): %s", resp.StatusCode, string(data))
+	}
+	return data, nil
 }
 
 func (c *Client) parseResponse(resp *http.Response, target interface{}) error {
