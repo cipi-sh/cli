@@ -17,9 +17,12 @@ var banCmd = &cobra.Command{
 	Short: "Banned addresses (fail2ban, CrowdSec): list, check one, lift one ban or all",
 	Long: `The addresses fail2ban and CrowdSec keep out, as sudo cipi ban shows them.
 
-A source is a fail2ban jail — sshd (failed SSH logins), recidive (repeat
-offenders: banned again and again within a day, kept out for a week), any
-other jail fail2ban runs — or crowdsec.
+A source is a fail2ban jail, or crowdsec:
+
+  sshd                          failed SSH logins
+  recidive (repeat offenders)   banned again and again within a day: out for a week
+  any other jail fail2ban runs
+  crowdsec                      CrowdSec's decisions
 
   cipi-cli ban list [--from=recidive]
   cipi-cli ban check 203.0.113.7
