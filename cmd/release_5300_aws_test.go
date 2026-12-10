@@ -14,7 +14,8 @@ func TestAwsCommands(t *testing.T) {
 	for _, c := range awsCmd.Commands() {
 		subs = append(subs, c.Name())
 	}
-	if !reflect.DeepEqual(subs, []string{"doctor", "install", "keys", "mail", "policy", "status", "storage"}) {
+	// cache, database, instances and queues: Cipi 5.32.0 (release_5320_aws_data_test.go).
+	if !reflect.DeepEqual(subs, []string{"cache", "database", "doctor", "install", "instances", "keys", "mail", "policy", "queues", "status", "storage"}) {
 		t.Errorf("subcommands: %v", subs)
 	}
 	for _, c := range append(awsCmd.Commands(), awsCmd) {

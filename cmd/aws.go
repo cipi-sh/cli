@@ -17,7 +17,7 @@ import (
 
 var awsCmd = &cobra.Command{
 	Use:   "aws",
-	Short: "SES mail and S3 storage for an app (a Cipi server on EC2)",
+	Short: "SES, S3, RDS, ElastiCache and SQS for an app (a Cipi server on EC2)",
 	Long: `An app's mail through Amazon SES and its files on an S3 bucket of its own,
 for Laravel, Symfony and WordPress apps (Cipi 5.30.0+ on EC2, cipi/api 1.58.0+;
 abilities aws-view, aws-manage).
@@ -38,9 +38,18 @@ Then, per app:
   cipi-cli aws doctor shop         # what the app's code still needs
   cipi-cli aws keys shop rotate
 
+With Cipi 5.32.0 (cipi/api 1.60.0), the database, the cache and the jobs:
+
+  cipi-cli aws database shop on    # copied to RDS, the server's engine and version
+  cipi-cli aws cache shop on --sessions
+  cipi-cli aws queues shop on --names=default,pdf
+  cipi-cli aws instances           # RDS and ElastiCache cost by the hour
+
 Off puts the app's earlier settings back; the identity, the bucket and its
-files stay. Deleting them, and removing AWS from the server, is the server's:
-  sudo cipi aws mail|storage <app> destroy --confirm=<app>
+files, the database on RDS, the queues stay. Deleting them, and removing AWS
+from the server, is the server's:
+  sudo cipi aws mail|storage|database|cache|queues <app> destroy --confirm=<app>
+  sudo cipi aws instances destroy <id> --confirm=<id>
   sudo cipi aws uninstall`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -119,19 +128,31 @@ func awsShowServer() error {
 		fmt.Println()
 		return nil
 	}
-	t := output.NewTable("APP", "MAIL (SES)", "BUCKET (S3)")
+	t := output.NewTable("APP", "MAIL (SES)", "BUCKET (S3)", "DATABASE (RDS)", "CACHE", "QUEUES (SQS)")
 	for _, a := range s.Apps {
-		mail, bucket := dash(a.Mail), dash(a.Bucket)
+		mail, bucket, db, cache, queues := dash(a.Mail), dash(a.Bucket), dash(a.Database), dash(a.Cache), dash(strings.Join(a.Queues, ","))
 		if a.Mail != "" && !a.MailAttached {
 			mail += " (off)"
 		}
 		if a.Bucket != "" && !a.StorageAttached {
 			bucket += " (off)"
 		}
-		t.Row(a.App, mail, bucket)
+		if a.Database != "" && !a.DatabaseAttached {
+			db += " (off)"
+		}
+		if a.Cache != "" && !a.CacheAttached {
+			cache += " (off)"
+		}
+		if len(a.Queues) > 0 && !a.QueuesAttached {
+			queues += " (off)"
+		}
+		t.Row(a.App, mail, bucket, db, cache, queues)
 	}
 	t.Flush()
 	fmt.Println()
+	if len(s.Instances) > 0 {
+		fmt.Printf("  Instances: %d (RDS, ElastiCache) — cipi-cli aws instances\n\n", len(s.Instances))
+	}
 	return nil
 }
 
@@ -198,6 +219,7 @@ func awsShowApp(app string) error {
 		fmt.Printf("  Public prefixes: %s\n", public)
 	}
 	fmt.Println()
+	awsShowData(app, a)
 	return nil
 }
 
@@ -242,6 +264,17 @@ var awsPolicyCmd = &cobra.Command{
 		} else {
 			fmt.Printf("\n  3. IAM → Roles → Create role → AWS service: EC2 → attach %s → name it %s\n", p.RoleName, p.RoleName)
 			step = 4
+		}
+		if len(p.ServerDataPolicy) > 0 && string(p.ServerDataPolicy) != "null" {
+			// A server that knows RDS, ElastiCache and SQS: one more policy for the role.
+			name := p.ServerDataPolicyName
+			if name == "" {
+				name = p.RoleName + "-data"
+			}
+			fmt.Printf("  %d. Only for RDS, ElastiCache and SQS (cipi-cli aws database|cache|queues): IAM → Policies → Create policy → JSON → paste → name it %s, and attach it to the role too\n\n", step, name)
+			fmt.Println(indentJSON(p.ServerDataPolicy))
+			fmt.Println()
+			step++
 		}
 		fmt.Printf("  %d. EC2 → this instance → Actions → Security → Modify IAM role → %s\n", step, p.RoleName)
 		fmt.Printf("  %d. cipi-cli aws install\n\n", step+1)

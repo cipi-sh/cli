@@ -132,6 +132,13 @@ type AwsServerApp struct {
 	MailAttached    bool   `json:"mail_attached"`
 	Bucket          string `json:"bucket"`
 	StorageAttached bool   `json:"storage_attached"`
+	// Cipi 5.32.0: the database, cache and queues of the app.
+	Database         string   `json:"database"`
+	DatabaseAttached bool     `json:"database_attached"`
+	Cache            string   `json:"cache"`
+	CacheAttached    bool     `json:"cache_attached"`
+	Queues           []string `json:"queues"`
+	QueuesAttached   bool     `json:"queues_attached"`
 }
 
 // AwsServer is data of GET /api/aws.
@@ -146,6 +153,7 @@ type AwsServer struct {
 	BoundaryPolicy string         `json:"boundary_policy"`
 	SuggestedRole  string         `json:"suggested_role"`
 	Apps           []AwsServerApp `json:"apps"`
+	Instances      []AwsInstance  `json:"instances"`
 }
 
 // AwsPolicy is data of GET /api/aws/policy: the IAM policies to create, with
@@ -160,6 +168,8 @@ type AwsPolicy struct {
 	ServerPolicy           json.RawMessage `json:"server_policy"`
 	ServerLambdaPolicyName string          `json:"server_lambda_policy_name,omitempty"`
 	ServerLambdaPolicy     json.RawMessage `json:"server_lambda_policy,omitempty"`
+	ServerDataPolicyName   string          `json:"server_data_policy_name,omitempty"`
+	ServerDataPolicy       json.RawMessage `json:"server_data_policy,omitempty"`
 }
 
 // AwsRecord is a DNS record to add for the SES identity (DKIM: CNAME).
@@ -201,6 +211,10 @@ type AwsApp struct {
 	KeyID   string      `json:"key_id"`
 	Mail    *AwsMail    `json:"mail"`
 	Storage *AwsStorage `json:"storage"`
+	// Cipi 5.32.0, cipi/api 1.60.0.
+	Database *AwsDatabase `json:"database"`
+	Cache    *AwsCache    `json:"cache"`
+	Queues   *AwsQueues   `json:"queues"`
 }
 
 // TargetLabel is how the app is wired, in words.
