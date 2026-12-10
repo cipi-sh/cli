@@ -193,13 +193,6 @@ func originLabel(o string) string {
 	return o
 }
 
-func dash(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
-}
-
 func deref(p *int) int {
 	if p == nil {
 		return 0
