@@ -26,7 +26,7 @@ Each app gets an IAM user of its own, held by a permissions boundary the
 account owner creates once and Cipi cannot change. The instance role is for
 root only. Once per server:
 
-  cipi-cli aws policy              # the two IAM policies to create
+  cipi-cli aws policy              # the IAM policies to create
   cipi-cli aws install             # after attaching the role to the instance
 
 Then, per app:
@@ -203,7 +203,7 @@ func awsShowApp(app string) error {
 
 var awsPolicyCmd = &cobra.Command{
 	Use:   "policy",
-	Short: "The two IAM policies to create once, with the server's account filled in",
+	Short: "The IAM policies to create once, with the server's account filled in (a third for Lambda)",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := mustClient()
@@ -227,9 +227,24 @@ var awsPolicyCmd = &cobra.Command{
 		fmt.Println(indentJSON(p.BoundaryPolicy))
 		fmt.Printf("\n  2. IAM → Policies → Create policy → JSON → paste → name it %s\n\n", p.RoleName)
 		fmt.Println(indentJSON(p.ServerPolicy))
-		fmt.Printf("\n  3. IAM → Roles → Create role → AWS service: EC2 → attach %s → name it %s\n", p.RoleName, p.RoleName)
-		fmt.Printf("  4. EC2 → this instance → Actions → Security → Modify IAM role → %s\n", p.RoleName)
-		fmt.Printf("  5. cipi-cli aws install\n\n")
+		step := 3
+		if len(p.ServerLambdaPolicy) > 0 && string(p.ServerLambdaPolicy) != "null" {
+			// A server that knows Lambda: the third policy, for the same role.
+			name := p.ServerLambdaPolicyName
+			if name == "" {
+				name = p.RoleName + "-lambda"
+			}
+			fmt.Printf("\n  3. Only for Lambda (cipi-cli serverless): IAM → Policies → Create policy → JSON → paste → name it %s\n", name)
+			fmt.Printf("     The statements whose Sid starts with Primary are for primary mode only.\n\n")
+			fmt.Println(indentJSON(p.ServerLambdaPolicy))
+			fmt.Printf("\n  4. IAM → Roles → Create role → AWS service: EC2 → attach %s (and %s) → name it %s\n", p.RoleName, name, p.RoleName)
+			step = 5
+		} else {
+			fmt.Printf("\n  3. IAM → Roles → Create role → AWS service: EC2 → attach %s → name it %s\n", p.RoleName, p.RoleName)
+			step = 4
+		}
+		fmt.Printf("  %d. EC2 → this instance → Actions → Security → Modify IAM role → %s\n", step, p.RoleName)
+		fmt.Printf("  %d. cipi-cli aws install\n\n", step+1)
 		return nil
 	},
 }
