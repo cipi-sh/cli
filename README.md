@@ -793,6 +793,19 @@ cipi-cli serverless logs shop --since=30m
 
 Requires Cipi 5.31.0+, cipi/api 1.59+ and the abilities `serverless-view` (status, doctor, logs, eject) and `serverless-manage` (the rest).
 
+### Banned addresses: lift one ban, or all
+
+```
+cipi-cli ban list [--from=recidive]         Who fail2ban and CrowdSec keep out, by jail, with what is left of each ban
+cipi-cli ban check <ip>                     Where one address is banned now, and until when (5.31.0+)
+cipi-cli ban lift <ip>                      Every ban of the address: each jail that holds it, and CrowdSec (unban: the same)
+cipi-cli ban lift <ip> --from=recidive      That ban only (5.31.0+): a jail — recidive, sshd, any other — or crowdsec
+```
+
+fail2ban's `sshd` jail bans after failed SSH logins; `recidive` keeps out, for a week, an address banned again and again within a day. `ban lift <ip> --from=recidive` is `fail2ban-client set recidive unbanip <ip>` on the server, without a shell there; the other bans of the address stay, and the server says where. Lifting a ban in a jail also clears the address's record there, so its next ban starts short. The address and the source are checked before anything is sent; a range goes with `--from=crowdsec` only.
+
+Requires the abilities `firewall-view` (list, check) and `firewall-manage` (lift); `check` and `lift --from` need Cipi 5.31.0+ and cipi/api 1.59+.
+
 ### IP whitelist
 
 ```
