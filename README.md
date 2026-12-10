@@ -727,6 +727,38 @@ cipi-cli prod sync push shop --host 203.0.113.9           # a server that is not
 
 Requires Cipi 5.18.0+ on both servers, cipi/api 1.48+ and the `sync-manage` ability — on the source, and on the target for `--to`, `trust` and `untrust`. `sync-manage` is as strong as `ssh-manage`: whoever holds it can have the server send its apps, databases included, to a host of their choosing. Exports to a file (`cipi sync export|import|list`) stay at the server's shell.
 
+### AWS: SES and S3 for an app
+
+```
+cipi-cli aws [status]                       AWS on the server: EC2, account, role, metadata guard, apps with SES or S3 (5.30.0+)
+cipi-cli aws status <app>                   An app's SES identity (DKIM records to add, sandbox, quota) and bucket
+cipi-cli aws policy                         The two IAM policies to create once, with the server's account filled in
+cipi-cli aws install                        Set up AWS on the server: the role checked, only root may use it
+cipi-cli aws mail <app> on --domain D       Send the app's mail through SES [--force] — off: the earlier settings back
+cipi-cli aws storage <app> on               Its files on a bucket of its own [--public=avatars/,media/] [--force]
+cipi-cli aws storage <app> sync             Copy existing files to the bucket --from=<folder in ~/shared> [--to=<prefix>]
+cipi-cli aws storage <app> off              Back to the server's disk; the bucket and its files stay
+cipi-cli aws doctor <app>                   What the app's code still needs (Composer packages, WordPress plugins); exits 1 if anything
+cipi-cli aws keys <app> rotate              A new access key for the app's IAM user; the old one is deleted
+```
+
+For Laravel, Symfony and WordPress apps on a Cipi server that runs on EC2. Once per server: `aws policy` prints the two IAM policies — `cipi-app-boundary`, the most any app may ever do, and `cipi-server`, for the role attached to the instance — create them in the AWS console, attach the role, then `aws install`. It checks the role and turns on the metadata guard, a firewall rule that lets only root reach the instance metadata, so no app can borrow the role.
+
+```bash
+cipi-cli aws mail shop on --domain=example.com            # then add the three CNAME records `aws status shop` lists
+cipi-cli aws storage shop on --public=avatars/            # private but for avatars/
+cipi-cli aws storage shop sync --from=storage/app/public --to=avatars/
+cipi-cli aws doctor shop                                  # aws/aws-sdk-php, league/flysystem-aws-s3-v3, …
+```
+
+- **Each app gets an IAM user of its own** (`cipi-<app>`), held by that boundary, with its key written where the app reads it: Laravel `MAIL_MAILER=ses`, `FILESYSTEM_DISK=s3`, `AWS_BUCKET`; Symfony `MAILER_DSN=ses+api://…`, `AWS_BUCKET`; WordPress the settings of WP Offload SES and WP Offload Media (`.env` for Bedrock, Cipi's block in `wp-config.php` otherwise). Keys an app already has for AWS are refused unless `--force`.
+- **The bucket** is `cipi-<app>-<random>` in the server's region, with versioning (old versions kept 30 days), ACLs off and HTTPS only; anyone may read only what is under the `--public` prefixes. Running `on` again with other prefixes replaces them.
+- **A new SES account is in the sandbox**: it sends only to verified addresses until AWS grants production access (the SES console). `aws status <app>` says so.
+- `sync` copies, never deletes, and resumes when run again; it is followed for up to two hours. A classic WordPress copies `wp-content/uploads` without `--from`.
+- **Off is not delete.** `mail off` and `storage off` put the app's earlier settings back; the identity, the bucket and its files stay. Deleting them, and removing AWS from the server, is the server's shell only: `sudo cipi aws mail|storage <app> destroy --confirm=<app>`, `sudo cipi aws uninstall`.
+
+Requires Cipi 5.30.0+, cipi/api 1.58+ and the abilities `aws-view` (status, policy, doctor) and `aws-manage` (the rest).
+
 ### IP whitelist
 
 ```
@@ -870,6 +902,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | PHP functions disabled for one app (`apps disable-functions list|add`) | 5.28.1 | 1.56+ (`apps-view`, `apps-edit`) |
 | The SBOM of an app (`apps sbom`) | 5.29.0 | 1.57+ (`apps-view`) |
 | The audit trail (`audit-log`, `audit-log --verify`) | — | 1.57+ (`audit-view`) |
+| SES and S3 for an app (`aws`) | 5.30.0 (on EC2) | 1.58+ (`aws-view`, `aws-manage`) |
 | HTTP/2 and HTTP/3 for the whole server (`nginx http2`, `nginx http3`) | 5.22.0 | 1.51+ (no new ability: `firewall-*`) |
 | The mesh network in `zt` (Tailscale, NetBird: address, peers, node key, locks, warnings) | 5.18.0 | 1.48+ (`zt-view`, no new ability) |
 | Managing the mesh (`zt join`, `zt leave`, `zt lock`, `zt unlock`, `zt ssh`) | 5.18.0 | 1.48+ (`zt-manage`) |
