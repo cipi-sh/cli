@@ -148,15 +148,18 @@ type AwsServer struct {
 	Apps           []AwsServerApp `json:"apps"`
 }
 
-// AwsPolicy is data of GET /api/aws/policy: the two IAM policies to create,
-// with the server's account filled in.
+// AwsPolicy is data of GET /api/aws/policy: the IAM policies to create, with
+// the server's account filled in — and, from a server that knows Lambda, a
+// third one for the same role (`cipi serverless`), empty otherwise.
 type AwsPolicy struct {
-	Account        string          `json:"account"`
-	Region         string          `json:"region"`
-	BoundaryName   string          `json:"boundary_name"`
-	RoleName       string          `json:"role_name"`
-	BoundaryPolicy json.RawMessage `json:"boundary_policy"`
-	ServerPolicy   json.RawMessage `json:"server_policy"`
+	Account                string          `json:"account"`
+	Region                 string          `json:"region"`
+	BoundaryName           string          `json:"boundary_name"`
+	RoleName               string          `json:"role_name"`
+	BoundaryPolicy         json.RawMessage `json:"boundary_policy"`
+	ServerPolicy           json.RawMessage `json:"server_policy"`
+	ServerLambdaPolicyName string          `json:"server_lambda_policy_name,omitempty"`
+	ServerLambdaPolicy     json.RawMessage `json:"server_lambda_policy,omitempty"`
 }
 
 // AwsRecord is a DNS record to add for the SES identity (DKIM: CNAME).
