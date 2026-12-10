@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,7 +62,23 @@ func TestAuditLogPath(t *testing.T) {
 	if err != nil || got != "/api/audit-log?app=shop&days=30&method=POST&per_page=100&status=4xx" {
 		t.Errorf("filters: %q %v", got, err)
 	}
-	for _, f := range []AuditLogFilters{{Days: 4000}, {Status: "4x"}, {Event: "deleted"}, {PerPage: 500}} {
+	got, err = AuditLogPath(AuditLogFilters{Source: "server", Event: "cli.action", HideAuditReads: true})
+	if err != nil || got != "/api/audit-log?event=cli.action&include_audit_reads=0&source=server" {
+		t.Fatalf("server, cli.action, no reads of the trail: %q %v", got, err)
+	}
+	var page AuditLogPage
+	raw := `{"data":[{"source":"server","seq":5,"ts":"2026-12-10T00:35:00Z","event":"cli.action","origin":"ssh","operator":"cipi","key":"jane@laptop","ip":"203.0.113.9","action":"APP DELETED: shop","command":"cipi app delete shop"},{"source":"api","seq":14,"ip":"127.0.0.1","actor":"jane@acme.test","actor_ip":"198.51.100.4","status":202}],"meta":{"total":2,"source":"all","sources":{"api":{"total":1},"server":{"available":true,"total":1}}}}`
+	if err := json.Unmarshal([]byte(raw), &page); err != nil {
+		t.Fatal(err)
+	}
+	if !page.Data[0].IsServer() || page.Data[0].Key != "jane@laptop" || page.Data[1].IsServer() || page.Data[1].ActorIP != "198.51.100.4" || page.Meta.Sources == nil || page.Meta.Sources.Server == nil || !*page.Meta.Sources.Server.Available {
+		t.Fatalf("records of both sides: %+v", page)
+	}
+	var chain AuditChain
+	if err := json.Unmarshal([]byte(`{"records":14,"chain":"ok","server":{"records":null,"chain":"broken","broken_at":3,"reason":"x"}}`), &chain); err != nil || chain.Server == nil || chain.Server.Chain != "broken" || *chain.Server.BrokenAt != 3 {
+		t.Fatalf("both chains: %+v %v", chain, err)
+	}
+	for _, f := range []AuditLogFilters{{Days: 4000}, {Status: "4x"}, {Event: "deleted"}, {PerPage: 500}, {Source: "moon"}} {
 		if _, err := AuditLogPath(f); err == nil {
 			t.Errorf("%+v was accepted", f)
 		}

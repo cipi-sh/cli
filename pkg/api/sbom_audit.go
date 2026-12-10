@@ -100,6 +100,11 @@ type AuditLogFilters struct {
 	IP      string
 	Page    int
 	PerPage int
+	// Source is all (the API's records and the server's ledger, cipi/api
+	// 1.58.0+), api or server; empty: the API's default (all).
+	Source string
+	// HideAuditReads leaves out who opened the trail itself (include_audit_reads=0).
+	HideAuditReads bool
 }
 
 var auditStatus = regexp.MustCompile(`^(?i:[1-5]xx|[1-5][0-9][0-9])$`)
@@ -117,14 +122,22 @@ func AuditLogPath(f AuditLogFilters) (string, error) {
 		return "", fmt.Errorf("status: an HTTP status (403) or a class (4xx)")
 	}
 	switch f.Event {
-	case "", "api.request", "api.read", "mcp.call", "auth.denied":
+	case "", "api.request", "api.read", "mcp.call", "auth.denied", "cli.action":
 	default:
-		return "", fmt.Errorf("event: api.request, api.read, mcp.call or auth.denied")
+		return "", fmt.Errorf("event: api.request, api.read, mcp.call, auth.denied or cli.action")
+	}
+	switch f.Source {
+	case "", "all", "api", "server":
+	default:
+		return "", fmt.Errorf("source: all, api or server")
 	}
 	if f.PerPage < 0 || f.PerPage > 200 {
 		return "", fmt.Errorf("limit: up to 200")
 	}
-	for k, v := range map[string]string{"app": f.App, "token": f.Token, "event": f.Event, "method": strings.ToUpper(f.Method), "status": f.Status, "actor": f.Actor, "ip": f.IP} {
+	if f.HideAuditReads {
+		q.Set("include_audit_reads", "0")
+	}
+	for k, v := range map[string]string{"app": f.App, "token": f.Token, "event": f.Event, "method": strings.ToUpper(f.Method), "status": f.Status, "actor": f.Actor, "ip": f.IP, "source": f.Source} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -147,8 +160,10 @@ type AuditToken struct {
 	Name string `json:"name"`
 }
 
-// AuditRecord is one record of the audit trail.
+// AuditRecord is one record of the audit trail: the API's (source api) or,
+// cipi/api 1.58.0+, the server's ledger (source server, event cli.action).
 type AuditRecord struct {
+	Source string      `json:"source"`
 	Seq    int         `json:"seq"`
 	TS     string      `json:"ts"`
 	Event  string      `json:"event"`
@@ -160,30 +175,62 @@ type AuditRecord struct {
 	IP     string      `json:"ip"`
 	UA     string      `json:"ua"`
 	Actor  string      `json:"actor"`
-	App    string      `json:"app"`
-	JobID  string      `json:"job_id"`
-	Tool   string      `json:"tool"`
-	MS     int         `json:"ms"`
-	Hash   string      `json:"hash"`
+	// ActorIP is the address of the person behind the client (X-Cipi-Actor-Ip), claimed.
+	ActorIP string `json:"actor_ip"`
+	App     string `json:"app"`
+	JobID   string `json:"job_id"`
+	Tool    string `json:"tool"`
+	MS      int    `json:"ms"`
+	Hash    string `json:"hash"`
+	// The server's ledger: where the change came from (ssh, api, cron,
+	// systemd, console, local), the user PAM logged in, the SSH key, what
+	// Cipi did and the command without its secrets.
+	Origin   string `json:"origin"`
+	Operator string `json:"operator"`
+	SudoUser string `json:"sudo_user"`
+	Key      string `json:"key"`
+	KeyFP    string `json:"key_fp"`
+	Action   string `json:"action"`
+	Command  string `json:"command"`
+	Host     string `json:"host"`
+}
+
+// IsServer says whether a record is the server's (a change made through cipi on it).
+func (r AuditRecord) IsServer() bool { return r.Source == "server" }
+
+// AuditSourceState is what one side of the list holds (meta.sources).
+type AuditSourceState struct {
+	Available   *bool  `json:"available"`
+	Total       int    `json:"total"`
+	Reason      string `json:"reason"`
+	FilteredOut bool   `json:"filtered_out"`
 }
 
 // AuditLogPage is what GET /api/audit-log answers.
 type AuditLogPage struct {
 	Data []AuditRecord `json:"data"`
 	Meta struct {
-		Page    int `json:"page"`
-		PerPage int `json:"per_page"`
-		Total   int `json:"total"`
-		Days    int `json:"days"`
+		Page    int    `json:"page"`
+		PerPage int    `json:"per_page"`
+		Total   int    `json:"total"`
+		Days    int    `json:"days"`
+		Source  string `json:"source"`
+		Sources *struct {
+			API    *AuditSourceState `json:"api"`
+			Server *AuditSourceState `json:"server"`
+		} `json:"sources"`
+		Truncated string `json:"truncated"`
 	} `json:"meta"`
 }
 
-// AuditChain is data of GET /api/audit-log/verify.
+// AuditChain is data of GET /api/audit-log/verify; Server is the server's
+// ledger (cipi/api 1.58.0+: chain ok, broken, empty or unavailable).
 type AuditChain struct {
-	Records  int    `json:"records"`
-	FirstSeq *int   `json:"first_seq"`
-	LastSeq  *int   `json:"last_seq"`
-	Chain    string `json:"chain"`
-	BrokenAt *int   `json:"broken_at"`
-	Reason   string `json:"reason"`
+	Records  int         `json:"records"`
+	FirstSeq *int        `json:"first_seq"`
+	LastSeq  *int        `json:"last_seq"`
+	Chain    string      `json:"chain"`
+	BrokenAt *int        `json:"broken_at"`
+	Reason   string      `json:"reason"`
+	Server   *AuditChain `json:"server,omitempty"`
 }
