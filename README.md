@@ -759,6 +759,39 @@ cipi-cli aws doctor shop                                  # aws/aws-sdk-php, lea
 
 Requires Cipi 5.30.0+, cipi/api 1.58+ and the abilities `aws-view` (status, policy, doctor) and `aws-manage` (the rest).
 
+### AWS: the database on RDS, the cache on ElastiCache, the jobs on SQS
+
+```
+cipi-cli aws database <app> on              Copy the app's database to RDS and use it there [--dedicated] [--class=db.t4g.micro] [--storage=20] [--no-copy|--replace] [--force]
+cipi-cli aws database <app> off --yes       Back to the database on the server, as it was; the one on RDS stays
+cipi-cli aws cache <app> on                 Cache (and --sessions) on ElastiCache for Valkey [--dedicated] [--class=cache.t4g.micro] [--no-sessions]
+cipi-cli aws cache <app> off                Back to Valkey on the server
+cipi-cli aws queues <app> on --names=a,b    Jobs on SQS queues of the app's own, each with a dead-letter queue
+cipi-cli aws queues <app> off               Back to the app's own queue connection; the queues stay
+cipi-cli aws instances                      The RDS and ElastiCache instances of the server, and the apps on each
+```
+
+On a server set up with `aws install` (Cipi 5.32.0+, cipi/api 1.60+).
+- **Setup.** `aws policy` prints a fourth policy, `cipi-server-data`, to attach to the role, and the boundary's `AppQueues` statement for SQS.
+- **Instances.** One RDS instance and one ElastiCache instance per server are shared by the apps, as MariaDB and Valkey are on the server; `--dedicated` gives an app one of its own. An instance is created on first use, which takes 5 to 15 minutes; it is followed for up to two hours, and it costs by the hour (`aws instances`).
+
+```bash
+cipi-cli aws database shop on                  # Laravel in maintenance during the copy
+cipi-cli aws cache shop on --sessions          # everyone signs in again once
+cipi-cli aws queues shop on --names=default,pdf
+cipi-cli aws status shop                       # where each one is, the jobs waiting
+```
+
+- **The database** uses the engine and version of the server (MariaDB, MySQL or PostgreSQL), so the copy is a dump and a restore. The app gets a database, a user and a password of its own, read over TLS by Laravel.
+  - WordPress and Symfony have no maintenance mode: copying them needs `--force`.
+  - `--no-copy` switches without copying. A later move refuses to copy over what RDS already holds without `--replace`.
+  - `off --yes` goes back to the database on the server, as it was: what the app wrote on RDS since then stays there.
+- **The cache**: on the shared instance the app's user reaches only its keys, so `php artisan cache:clear` is refused there; `--dedicated` reaches everything.
+- **The queues** are `<queue>-cipi-<app>`, each with a dead-letter queue after 5 receives; the first name is the default queue. Laravel's workers of those queues read SQS. Refused with Horizon.
+- **Deleting** a database, a cache, queues or an instance is the server's shell only: `sudo cipi aws database|cache|queues <app> destroy --confirm=<app>`, `sudo cipi aws instances destroy <id> --confirm=<id>`.
+
+Abilities: `aws-view` for `instances` and `status`, `aws-manage` for the rest.
+
 ### Lambda: a Laravel app on AWS Lambda
 
 ```
