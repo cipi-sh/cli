@@ -75,7 +75,7 @@ func TestValidateNodeMajor(t *testing.T) {
 }
 
 func TestFormatSeconds(t *testing.T) {
-	cases := map[int64]string{0: "0s", 45: "45s", 95: "1m35s", 3723: "1h2m3s", -1: "—"}
+	cases := map[int64]string{0: "0s", 45: "45s", 95: "1m 35s", 120: "2m", 554: "9m 14s", 3600: "1h", 3723: "1h 2m", -1: "—"}
 	for seconds, want := range cases {
 		if got := formatSeconds(seconds); got != want {
 			t.Errorf("formatSeconds(%d) = %q, want %q", seconds, got, want)
@@ -92,7 +92,7 @@ func TestDeployRun(t *testing.T) {
 		wantResult   string
 		wantDuration string
 	}{
-		{"ok", map[string]interface{}{"result": "ok", "duration": float64(95), "exit": float64(0)}, "ok", "1m35s"},
+		{"ok", map[string]interface{}{"result": "ok", "duration": float64(95), "exit": float64(0)}, "ok", "1m 35s"},
 		{"failed with its exit code", map[string]interface{}{"result": "failed", "duration": float64(12), "exit": float64(2)}, "failed (exit 2)", "12s"},
 		{"failed without an exit code", map[string]interface{}{"result": "failed", "duration": nil}, "failed", "—"},
 		{"nothing known", map[string]interface{}{}, "—", "—"},

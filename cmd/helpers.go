@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/cipi-sh/cli/internal/output"
 	"github.com/cipi-sh/cli/pkg/api"
@@ -204,12 +203,26 @@ func featureErrorHint(err error, minAPI, ability string) string {
 	return msg
 }
 
-// formatSeconds prints a duration in seconds as 45s, 1m35s, 1h2m3s.
+// formatSeconds prints a duration in seconds as people read it, as Cipi
+// prints it on the server and the panel shows it: 45s, 1m 35s, 1h 2m (a zero
+// part is left out: 2m, 1h).
 func formatSeconds(seconds int64) string {
-	if seconds < 0 {
+	switch {
+	case seconds < 0:
 		return "—"
+	case seconds < 60:
+		return fmt.Sprintf("%ds", seconds)
+	case seconds < 3600:
+		if s := seconds % 60; s > 0 {
+			return fmt.Sprintf("%dm %ds", seconds/60, s)
+		}
+		return fmt.Sprintf("%dm", seconds/60)
+	default:
+		if m := (seconds % 3600) / 60; m > 0 {
+			return fmt.Sprintf("%dh %dm", seconds/3600, m)
+		}
+		return fmt.Sprintf("%dh", seconds/3600)
 	}
-	return (time.Duration(seconds) * time.Second).String()
 }
 
 var ansiColors = regexp.MustCompile(`\x1b\[[0-9;]*m`)

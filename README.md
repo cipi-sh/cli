@@ -278,6 +278,12 @@ cipi-cli ssl force <app>                    Re-apply HTTP → HTTPS redirect (4.
 cipi-cli ssl custom show <app>              The certificate of its own an app has: names, issuer, expiry (5.25.0+)
 cipi-cli ssl custom install <app>           Install one, or the next one over it: --cert --key [--chain] (5.25.0+)
 cipi-cli ssl custom remove <app>            Remove it: back to Let's Encrypt [-y] (5.25.0+)
+cipi-cli ssl trust list                     The CAs of your own the server trusts (5.33.0+)
+cipi-cli ssl trust add <ca.pem>             Trust one on the server [--name] (5.33.0+)
+cipi-cli ssl trust remove <name>            Stop trusting it [-y] (5.33.0+)
+cipi-cli ssl acme show                      Where new certificates are asked for (5.33.0+)
+cipi-cli ssl acme set --server <url>        An ACME CA of your own [--eab-kid --eab-hmac] (5.33.0+)
+cipi-cli ssl acme remove                    Back to Let's Encrypt (5.33.0+)
 ```
 
 **A certificate of your own** — bought from a CA, issued by a company's CA, made by hand — is served instead of the Let's Encrypt one (Cipi 5.25.0+, cipi/api 1.54+, ability `ssl-manage`):
@@ -291,6 +297,16 @@ cipi-cli ssl custom show myapp
 `--cert` is the certificate in PEM with its chain after it, `--key` its private key without a passphrase, `--chain` the CA's certificates when they are a file of their own. The files are read on your machine and sent in one request; the server hands the key to Cipi on standard input and keeps it nowhere else — it is never queued and never returned. What can be told from the files is refused before anything is sent (a key where the certificate goes, a key with a passphrase, a `.p12`); the server checks the rest — the key is the certificate's, the dates, the app's domain — and its refusal is the error, in its words. What it only warns about is printed after the result: an alias the certificate does not cover, an expiry within 30 days, a missing chain.
 
 Nothing renews such a certificate: `ssl custom show` says how many days are left, and the next one is installed the same way. The Let's Encrypt certificate the app had stays on the server and keeps renewing — it is what `ssl custom remove` goes back to. `ssl install` leaves an app served with a certificate of your own as it is, and says so; `ssl install <app> --replace-custom` issues Let's Encrypt's over it.
+
+**A private network** (Cipi 5.33.0+, cipi/api 1.61+, ability `ssl-manage`) — a server the internet cannot reach, whose apps, panels and Git server have certificates of your company's CA:
+
+```
+cipi-cli ssl trust add root-ca.pem
+cipi-cli ssl acme set --server https://ca.internal:9000/acme/acme/directory
+cipi-cli ssl acme show
+```
+
+`ssl trust add` puts the CA in the server's trusted CAs: curl and the post-deploy health check, PHP, Git, Composer and certbot on the server then trust what it signs. One CA certificate per name; a server's certificate or an expired one is refused by the server. `ssl acme set` asks every new certificate — apps, previews, panels — of the ACME server of that CA (step-ca, Vault PKI, EJBCA…) instead of Let's Encrypt, with `--eab-kid` and `--eab-hmac` when it asks for an external account binding; the server is asked for its directory first, so trust its root before. Each certificate renews where it was issued; `ssl acme remove` goes back to Let's Encrypt for new ones.
 
 ### WWW redirects
 
@@ -995,6 +1011,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | The Rust toolchain (`rust status/install/update/prune/clean`) and names under a wildcard (`nginx wildcards`) | 5.23.0 | 1.52+ |
 | Laravel Go apps (`apps create --go`, `--go-main`, `apps logs --type go`) and the server's Go (`go status/install/update/clean`) | 5.25.0 | 1.54+ |
 | A certificate of your own (`ssl custom show/install/remove`, `ssl install --replace-custom`) | 5.25.0 | 1.54+ |
+| The CAs of a private network (`ssl trust list/add/remove`, `ssl acme show/set/remove`) | 5.33.0 | 1.61+ |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 
