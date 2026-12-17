@@ -12,7 +12,13 @@ import (
 
 	"github.com/cipi-sh/cli/internal/output"
 	"github.com/cipi-sh/cli/pkg/api"
+	"golang.org/x/term"
 )
+
+// stdinIsTerminal: someone is there to answer a question. Replaced in tests.
+var stdinIsTerminal = func() bool {
+	return term.IsTerminal(int(os.Stdin.Fd()))
+}
 
 func mustClient() (*api.Client, error) {
 	client, err := api.NewClient()

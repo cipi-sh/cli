@@ -173,6 +173,8 @@ cipi-cli apps webhook show <name>           Where a push goes, who answers it, a
 cipi-cli apps webhook auto <name> on|off    A push deploys by itself, or is ignored (5.24.0+)
 cipi-cli apps webhook rotate <name>         A new webhook secret, for any type of app (5.24.0+)
 cipi-cli apps webhook recreate <name>       Recreate Git webhook [--rotate-secret] (5.0.6+)
+cipi-cli apps deploy-key show <name>        The SSH key the app reads its repository with, where it is [--raw] (5.34.0+)
+cipi-cli apps deploy-key regenerate <name>  A new deploy key [--manual] [-y] (5.34.0+)
 cipi-cli run-commands [app]                 Whitelisted commands; with an app, what is worth running in it by its type
 ```
 
@@ -187,6 +189,8 @@ Alias: `app` → `apps`.
 **Clone and status** (Cipi 5.26.0+ / API 1.55+): `apps clone <name> --domain staging.example.com --env staging` copies a Laravel app (its `.env` without secrets, Octane, Reverb, search, a copy of the database) or a custom app — its files, and for each database one of its own whose user signs in with the source's password; the CLI lists them, and what in the copy still names the source's database. `--no-db` makes them empty. Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are copied as a preview (`previews create`). `apps status <name>` (alias `apps health`) says how the app is doing inside: the scheduler's last run, the processes Supervisor runs for it, the size of its databases and Valkey, and what is wrong in its `.env` — APP_DEBUG on in production, a queue with no worker, Horizon not running, an SQLite file inside the release. `--json` prints it as the API gives it.
 
 **PHP functions disabled for one app** (Cipi 5.28.1+ / API 1.56+): `apps disable-functions list <name>` shows the functions disabled in the app's PHP-FPM pool — web requests only: queue workers, artisan and cron run on PHP's CLI — and what Cipi's webhook pools disable; `apps disable-functions add <name> exec,shell_exec,system` adds them (an async job: the PHP-FPM of the app's PHP version restarts). Nothing is disabled unless you add it. Taking a function off the list is the server's: `sudo cipi ini disable remove <function> --app=<name>` — there is no remove here, and the API has none either.
+
+**The deploy key of an app** (Cipi 5.34.0+ / API 1.62+): `apps deploy-key show <name>` prints the SSH key the app reads its Git repository with — alone on its line, to be copied; `--raw` prints the key and nothing else — its fingerprint, the repository, whether Cipi put it on the Git provider and, when it did not, where to add it. `apps deploy-key regenerate <name>` makes a new one: with a token for the provider saved on the server the new key is put on the repository first, checked, and the old one taken off. It asks first on a terminal and needs `-y` without one, and it is refused while a deploy of the app runs. **When the provider refuses the new key** — typically HTTP 404: the saved token may not manage that repository's deploy keys — nothing changes and the command says why and how to go on: `apps deploy-key regenerate <name> --manual` does not ask the provider at all — the key is made and printed, you add it to the repository's deploy keys, and deploys of the app fail until you do. As on the server, `apps deploy-key <name>` shows it and `apps deploy-key <name> --regenerate [--manual]` makes a new one. `show` needs the `apps-view` or the `deploy-manage` ability, `regenerate` `deploy-manage`.
 
 **The SBOM of an app** (Cipi 5.29.0+ / API 1.57+): `apps sbom <name>` lists every component of the live release — read on the server from the files its package managers left in it, never fetched: Composer, `Cargo.lock`, the Go binary or `go.mod`, `package-lock.json`, WordPress core, plugins and themes — by ecosystem, with versions and licenses. `-o shop.cdx.json` writes the CycloneDX 1.6 document (what Dependency-Track, OSV-Scanner and Grype read), `--format spdx -o shop.spdx.json` SPDX 2.3; `--dev` adds development dependencies, `--release 20261209101500` reads a release still kept on the server. `--json` prints the document as the API gives it.
 
@@ -237,11 +241,11 @@ For managing aliases on one app, see **Aliases** below.
 ### Deploy
 
 ```
-cipi-cli deploy <app>                       Trigger a deployment
+cipi-cli deploy <app> [-v|-vv|-vvv]         Trigger a deployment; -v… is the Deployer's verbosity (5.34.0+)
 cipi-cli deploy status <app> [--tail N]     Running, queued or interrupted + the last run (5.8.4+)
 cipi-cli deploy history <app> [--limit N]   Every recorded run of one app, newest first (5.9.0+)
 cipi-cli deploy last                        The last run of every app (5.9.0+)
-cipi-cli deploy rollback <app> [-y]         Rollback to previous release
+cipi-cli deploy rollback <app> [-y] [-v|-vv|-vvv]  Rollback to previous release
 cipi-cli deploy unlock <app>                Unlock a stuck deployment, resume a paused commit
 cipi-cli deploy config show|set <app>       Structured deploy.php options (5.0.3+)
                                             [--keep-releases N] [--build-timeout S] [--step-timeout S] [--migrate] [--node-build CMD] …
@@ -252,6 +256,8 @@ cipi-cli deploy audit <app> [--days N]      Deploy audit ledger (5.4.0+)
 ```
 
 `deploy status` says whether a deploy is running (with its phase, trigger, branch and how long ago it started), queued behind another one, or interrupted — a run that never ended with nothing running it, in which case the CLI points at `deploy unlock` — and prints the last finished run (result, release, duration, trigger, branch). With Cipi 5.13.0+ it also shows **Paused**: the commit whose automatic deploy failed, which the webhook does not deploy again by itself; the next push does, and so do a deploy that succeeds and `deploy unlock`. `--tail N` adds the last N lines of the deploy log (max 500). Requires Cipi 5.8.4+ / API 1.37+ and the `deploy-manage` ability.
+
+`deploy <app> -v`, `-vv` and `-vvv` (also `--verbose`, `--verbose=1` to `3`; the same on `deploy rollback`) run the Deployer with that verbosity: `-vvv` shows every command it runs on the server, which is how to find the one a deploy is waiting on — a port closed between the server and the Git provider, for instance. What the deploy printed is shown when the job ends, whether it went well or not; it is in the deploy log like every other line, so while the deploy runs `deploy status <app> --tail 60` from another terminal shows it. Requires Cipi 5.34.0+ / API 1.62+ — an older server ignores the option — and no more than `-vvv` is sent.
 
 `deploy history` lists the recorded runs of one app (`--limit`, default 30, max 500) and `deploy last` the last run of every app, `never deployed` for an app without one; with Cipi 5.26.0+ the COMMIT column has the commit of each release that went live and its title. Both require Cipi 5.9.0+ / API 1.39+ and the `apps-view` or `deploy-manage` ability.
 
@@ -413,8 +419,11 @@ Alias: `alias` → `aliases`.
 ### Databases
 
 ```
-cipi-cli db engines                         List DB engines + default (4.8+); SERVER says MySQL where `cipi db switch mysql` ran (5.13.0+)
+cipi-cli db engines                         List DB engines + default (4.8+); SERVER says MySQL where `cipi db switch mysql` ran (5.13.0+);
+                                            says when no database server is on the machine (5.34.0+)
 cipi-cli db install <engine>                Install an engine: mariadb|pgsql (5.0.6+)
+cipi-cli db uninstall <engine>              Replace a database server with the other one, or remove it: mariadb|mysql|pgsql
+                                            [--plan] [--switch | --remove] [--force] [--no-dump] [-y] (5.34.0+)
 cipi-cli db list                            List all databases (engine, size, app)
 cipi-cli db create <name> [--engine] [--app] Create a database, optionally shown as an app's
 cipi-cli db link <database> <app>           Tie a database to an app (5.9.0+)
@@ -431,6 +440,17 @@ cipi-cli db anonymize download <url> [-o F] Download the dump from the signed li
 
 Aliases: `database`, `dbs` → `db`.  
 API 1.19+ removed database deletion and setting the default engine: use `cipi db delete` / `cipi db default` on the host.
+
+**Uninstalling a database server** (Cipi 5.34.0+ / API 1.62+, ability `dbs-manage`): `db uninstall <engine>` does one of two things. It **replaces** the server of port 3306 with the other one — MariaDB with MySQL, MySQL with MariaDB (`--switch`) — only on a server with no databases and no apps there, because data is not converted. Or it **removes** the server (`--remove`), for a machine whose apps read their database elsewhere, like RDS: a last dump of every database is kept, the data directory is moved aside (not deleted), the command-line clients stay, and the default engine moves to the other engine when there is one. The name is the server that runs: `mariadb` or `mysql` for port 3306, `pgsql`.
+
+```bash
+cipi-cli db uninstall mariadb --plan            # what would happen: databases, apps, what is possible
+cipi-cli db uninstall mariadb                   # on a terminal: the plan, then you choose — replace, remove, or cancel
+cipi-cli db uninstall mariadb --remove --yes    # no MariaDB on the machine any more
+cipi-cli db uninstall mariadb --switch --yes    # MySQL in its place (an empty server only)
+```
+
+On a terminal the plan is shown before anything is asked, and replacing is offered only when it is possible. Without a terminal nothing is ever implicit: `--switch` or `--remove`, with `--yes`. A removal is refused while the `.env` of an app still reads this server, unless `--force` — on a terminal you are asked, with the names of those apps, which stop working; `--no-dump` skips the last dump, and is what a server that does not answer any more needs. The job is waited for, then the command prints where the dumps are, where the data directory went and the default engine afterwards. Once no database server is left, `db engines` says *No database server on this machine* (`"local": false` in `--json`); `db install <engine>` puts one back.
 
 **App link:** `db create --app <app>` and `db link <database> <app>` show a database as an app's — `db list` gets an APP column (`shop (own)` for the app's own database, `shop (linked)` for a linked one) and `apps show` a Databases line. It is a label: the database keeps its own user and password and stays when the app is deleted; a database is linked to one app at most, and `db unlink` removes the tie. `--engine` picks the engine when the name exists on both. Requires Cipi 5.9.0+ / API 1.39+ and `dbs-manage`; on an older server `--app` is dropped, so after `db create --app` the CLI reads the list back and warns when the label did not stick.
 
@@ -1012,6 +1032,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | Laravel Go apps (`apps create --go`, `--go-main`, `apps logs --type go`) and the server's Go (`go status/install/update/clean`) | 5.25.0 | 1.54+ |
 | A certificate of your own (`ssl custom show/install/remove`, `ssl install --replace-custom`) | 5.25.0 | 1.54+ |
 | The CAs of a private network (`ssl trust list/add/remove`, `ssl acme show/set/remove`) | 5.33.0 | 1.61+ |
+| The deploy key of an app (`apps deploy-key show/regenerate`, `--manual`), the Deployer's verbosity (`deploy -v/-vv/-vvv`, `deploy rollback -v…`), a database server replaced or removed (`db uninstall`, `--plan/--switch/--remove`), no database server on the machine in `db engines` | 5.34.0 | 1.62+ (`deploy-manage`, `dbs-manage`) |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 
