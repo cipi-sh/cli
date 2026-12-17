@@ -20,6 +20,7 @@ var dbCmd = &cobra.Command{
 
   cipi-cli db engines
   cipi-cli db install pgsql
+  cipi-cli db uninstall mariadb                    # replace it with MySQL, or remove it
   cipi-cli db list
   cipi-cli db create mydb [--app myapp]
   cipi-cli db link mydb myapp                      # show it as the app's
@@ -53,6 +54,10 @@ var dbEnginesCmd = &cobra.Command{
 On a server where "cipi db switch mysql" replaced MariaDB with MySQL (Cipi
 5.13.0+, run on the server only), the engine is still called mariadb — the
 name every command takes — and SERVER says mysql (cipi/api 1.43+).
+
+A machine with no database server at all — every one removed with
+"db uninstall", the apps reading theirs elsewhere — says so (Cipi 5.34.0+,
+cipi/api 1.62+: "local": false in --json).
 
 Requires Cipi 4.8+.
 
@@ -646,8 +651,10 @@ func init() {
 }
 
 // dbEnginesData is GET /api/dbs/engines. server and label: cipi/api 1.43+.
+// local: cipi/api 1.62+, false when no database server is on the machine.
 type dbEnginesData struct {
 	Default *string `json:"default"`
+	Local   *bool   `json:"local,omitempty"`
 	Engines []struct {
 		Engine  string `json:"engine"`
 		Status  string `json:"status"`
@@ -658,9 +665,21 @@ type dbEnginesData struct {
 	} `json:"engines"`
 }
 
+// dbEnginesNoLocal: the API says that no database server is on the machine.
+func dbEnginesNoLocal(data dbEnginesData) bool {
+	return data.Local != nil && !*data.Local
+}
+
+const dbEnginesNoLocalNote = "No database server on this machine: the apps read theirs elsewhere (cipi-cli db install <engine> puts one back)"
+
 func printDBEngines(data dbEnginesData) {
 	if len(data.Engines) == 0 {
-		output.Warn("No database engine is installed")
+		if dbEnginesNoLocal(data) {
+			output.Warn("%s", dbEnginesNoLocalNote)
+		} else {
+			output.Warn("No database engine is installed")
+		}
+		fmt.Println()
 		return
 	}
 	t := output.NewTable("ENGINE", "SERVER", "STATUS", "PORT", "DEFAULT")
@@ -681,4 +700,8 @@ func printDBEngines(data dbEnginesData) {
 	}
 	t.Flush()
 	fmt.Println()
+	if dbEnginesNoLocal(data) {
+		output.Warn("%s", dbEnginesNoLocalNote)
+		fmt.Println()
+	}
 }

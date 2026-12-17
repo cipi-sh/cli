@@ -66,7 +66,12 @@ type APIError struct {
 	// Reasons is what a refused change says line by line (nginx directives,
 	// cipi/api 1.44): the first is ErrorText again.
 	Reasons []string `json:"reasons,omitempty"`
-	Status  int      `json:"-"`
+	// ForgeRefused and Hint: a deploy key the Git provider did not take
+	// (cipi/api 1.62). Hint "manual" names the way on: the key made anyway,
+	// added to the repository by hand.
+	ForgeRefused bool   `json:"forge_refused,omitempty"`
+	Hint         string `json:"hint,omitempty"`
+	Status       int    `json:"-"`
 }
 
 // UnmarshalJSON accepts the two shapes of "errors" the API sends: Laravel
@@ -79,11 +84,14 @@ func (e *APIError) UnmarshalJSON(data []byte) error {
 		ErrorText string          `json:"error"`
 		Errors    json.RawMessage `json:"errors"`
 		Reasons   []string        `json:"reasons"`
+		Forge     bool            `json:"forge_refused"`
+		Hint      string          `json:"hint"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	e.Message, e.ErrorText, e.Errors, e.Reasons = raw.Message, raw.ErrorText, nil, raw.Reasons
+	e.ForgeRefused, e.Hint = raw.Forge, raw.Hint
 	if len(raw.Errors) > 0 {
 		var fields map[string][]string
 		if json.Unmarshal(raw.Errors, &fields) == nil {
