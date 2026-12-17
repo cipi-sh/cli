@@ -112,7 +112,13 @@ Requires Cipi 5.34.0+, cipi/api 1.62+ and the dbs-manage ability.
 		} else {
 			output.Info("Removing the database server '%s'...", engine)
 		}
-		job, err := client.DoAsyncAndWaitResult("POST", path, body)
+		// A removal dumps every database first: the panel gives it two
+		// hours, as it gives a deploy. A replacement is a job like any other.
+		wait := api.JobWait
+		if decision.Action != api.DbUninstallSwitch {
+			wait = api.DeployJobWait
+		}
+		job, err := client.DoAsyncAndWaitResultFor("POST", path, body, wait)
 		if err != nil {
 			output.Error("Uninstall failed: %s", featureErrorHint(err, api.DbUninstallMinAPI, "dbs-manage"))
 			return err
