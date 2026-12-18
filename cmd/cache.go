@@ -28,8 +28,12 @@ type pageCache struct {
 	Size          string `json:"size"`
 	ClearOnDeploy bool   `json:"clear_on_deploy"`
 	// The app's own paths that are never cached, on top of the server's rules.
-	Exclude      []string `json:"exclude"`
-	ExcludeMax   int      `json:"exclude_max"`
+	Exclude    []string `json:"exclude"`
+	ExcludeMax int      `json:"exclude_max"`
+	// The app's own cookies that keep a request out of its cache (Cipi 5.35.0,
+	// cipi/api 1.63): absent on an older server.
+	Cookies      []string `json:"cookies,omitempty"`
+	CookiesMax   int      `json:"cookies_max,omitempty"`
 	Files        int64    `json:"files"`
 	Bytes        int64    `json:"bytes"`
 	Path         string   `json:"path"`
@@ -293,6 +297,9 @@ func printPageCache(c pageCache) {
 	}
 	if len(c.Exclude) > 0 {
 		output.KeyValue(nil, "Never cached", strings.Join(c.Exclude, "  ")+"  (its own paths)")
+	}
+	if len(c.Cookies) > 0 {
+		output.KeyValue(nil, "Skips the cache", strings.Join(c.Cookies, "  ")+"  (its own cookies)")
 	}
 	if c.ClearCommand != "" {
 		output.KeyValue(nil, "On the server", c.ClearCommand)

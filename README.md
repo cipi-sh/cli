@@ -165,6 +165,9 @@ cipi-cli apps env order <name> KEY... [--after|--before KEY]  Move .env keys (5.
 cipi-cli apps auth show|create|update|delete  Manage shared auth.json (Cipi 5.0.3+)
 cipi-cli apps basicauth status|enable|disable HTTP Basic Auth
 cipi-cli apps disable-functions list|add <name> PHP functions disabled in the app's PHP-FPM pool (5.28.1+)
+cipi-cli apps ini list <name>                The app's PHP settings (php.ini), with the server's value it follows (5.35.0+)
+cipi-cli apps ini set <name> <key>=<value>… Set some in its PHP-FPM pool: upload_max_filesize=64M memory_limit=512M
+cipi-cli apps ini unset <name> <key>…       Take them back: it follows the server again
 cipi-cli apps sbom <name> [-o file]         What the release is made of: CycloneDX, SPDX (5.29.0+)
 cipi-cli audit-log [--days] [--app] [--verify] The panel API's audit trail and its hash chain (API 1.57+)
 cipi-cli apps node status|restart <name>    Node app status / blue-green restart (5.4.0+)
@@ -189,6 +192,8 @@ Alias: `app` → `apps`.
 **Clone and status** (Cipi 5.26.0+ / API 1.55+): `apps clone <name> --domain staging.example.com --env staging` copies a Laravel app (its `.env` without secrets, Octane, Reverb, search, a copy of the database) or a custom app — its files, and for each database one of its own whose user signs in with the source's password; the CLI lists them, and what in the copy still names the source's database. `--no-db` makes them empty. Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are copied as a preview (`previews create`). `apps status <name>` (alias `apps health`) says how the app is doing inside: the scheduler's last run, the processes Supervisor runs for it, the size of its databases and Valkey, and what is wrong in its `.env` — APP_DEBUG on in production, a queue with no worker, Horizon not running, an SQLite file inside the release. `--json` prints it as the API gives it.
 
 **PHP functions disabled for one app** (Cipi 5.28.1+ / API 1.56+): `apps disable-functions list <name>` shows the functions disabled in the app's PHP-FPM pool — web requests only: queue workers, artisan and cron run on PHP's CLI — and what Cipi's webhook pools disable; `apps disable-functions add <name> exec,shell_exec,system` adds them (an async job: the PHP-FPM of the app's PHP version restarts). Nothing is disabled unless you add it. Taking a function off the list is the server's: `sudo cipi ini disable remove <function> --app=<name>` — there is no remove here, and the API has none either.
+
+**PHP settings (php.ini)** (Cipi 5.35.0+ / API 1.63+): `php ini` shows every setting of the server with its value and where it comes from — the server's own (written for every PHP installed, FPM and CLI: web requests, queue workers, artisan and cron alike), what Cipi writes for the server's RAM, or PHP's default; `apps ini list <name>` the same for one app, with the server's value it follows and whether it has one of its own in its PHP-FPM pool. `php ini set upload_max_filesize=64M max_input_vars=5000` and `apps ini set <name> memory_limit=512M` are async jobs: every pair is checked before any is written, PHP-FPM restarts once, and `post_max_size` and `memory_limit` are raised with an upload size they would cap — the command says so. `unset` takes a value back. Only the settings `php ini keys` lists can be written: `open_basedir`, `disable_functions`, `auto_prepend_file`, `extension` and the like are refused, with why. Resetting everything at once is the server's: `sudo cipi ini reset`.
 
 **The deploy key of an app** (Cipi 5.34.0+ / API 1.62+): `apps deploy-key show <name>` prints the SSH key the app reads its Git repository with — alone on its line, to be copied; `--raw` prints the key and nothing else — its fingerprint, the repository, whether Cipi put it on the Git provider and, when it did not, where to add it. `apps deploy-key regenerate <name>` makes a new one: with a token for the provider saved on the server the new key is put on the repository first, checked, and the old one taken off. It asks first on a terminal and needs `-y` without one, and it is refused while a deploy of the app runs. **When the provider refuses the new key** — typically HTTP 404: the saved token may not manage that repository's deploy keys — nothing changes and the command says why and how to go on: `apps deploy-key regenerate <name> --manual` does not ask the provider at all — the key is made and printed, you add it to the repository's deploy keys, and deploys of the app fail until you do. As on the server, `apps deploy-key <name>` shows it and `apps deploy-key <name> --regenerate [--manual]` makes a new one. `show` needs the `apps-view` or the `deploy-manage` ability, `regenerate` `deploy-manage`.
 
@@ -380,6 +385,10 @@ cipi-cli cache exclude <app>                The paths of its own the app never c
 cipi-cli cache exclude <app> add '/cart*' /feed
 cipi-cli cache exclude <app> remove /feed   --all for none of its own
 cipi-cli cache exclude <app> set '/cart*,/feed'
+cipi-cli cache cookies <app>                The cookies of its own that keep a request out of the cache (5.35.0+)
+cipi-cli cache cookies <app> add wmc_current_currency 'pll_*'
+cipi-cli cache cookies <app> remove <name>  --all for none of its own
+cipi-cli cache cookies <app> set 'pll_*,currency'
 cipi-cli cache clear <app>                  Delete the cached pages now
 cipi-cli cache purge <app> <page>...        Delete some pages only: /blog/post/, '/blog/*', a URL of the app (5.18.0+)
 cipi-cli cache object show <app>            WordPress: the object cache — Valkey, keys, reads found, the step left (5.20.0+)
@@ -509,6 +518,10 @@ Requires Cipi 5.9.0+, API 1.39+ and the `backups-view` (status, runs) / `backups
 ```
 cipi-cli php list                           Installed versions, FPM status, default (5.0.6+)
 cipi-cli php install <version>              Install PHP 8.3 / 8.4 / 8.5 / 8.6
+cipi-cli php ini                            The server's PHP settings (php.ini): value, and where it comes from (5.35.0+)
+cipi-cli php ini keys                       What can be set, and what cannot with why
+cipi-cli php ini set <key>=<value>…         Set some for every PHP installed, FPM and CLI: upload_max_filesize=64M
+cipi-cli php ini unset <key>…               Take them back: PHP's own default again
 cipi-cli octane show <app>                  Octane: which PHP answers requests, which runs the rest (5.17.0+)
 cipi-cli octane php <app> <version>         Put an Octane app on a PHP version, by its number
 cipi-cli octane restart <app>               Restart Octane on its build and check that it answers
@@ -1033,6 +1046,7 @@ A token only has the abilities it was created with: a feature added later (backu
 | A certificate of your own (`ssl custom show/install/remove`, `ssl install --replace-custom`) | 5.25.0 | 1.54+ |
 | The CAs of a private network (`ssl trust list/add/remove`, `ssl acme show/set/remove`) | 5.33.0 | 1.61+ |
 | The deploy key of an app (`apps deploy-key show/regenerate`, `--manual`), the Deployer's verbosity (`deploy -v/-vv/-vvv`, `deploy rollback -v…`), a database server replaced or removed (`db uninstall`, `--plan/--switch/--remove`), no database server on the machine in `db engines` | 5.34.0 | 1.62+ (`deploy-manage`, `dbs-manage`) |
+| The PHP settings of the server and of each app (`php ini`, `php ini keys|set|unset`, `apps ini list|set|unset`), an app's own cookies in the page cache (`cache cookies`) | 5.35.0 | 1.63+ (no new ability: `php-view`, `php-manage`, `apps-view`, `apps-edit`, `nginx-manage`) |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 
