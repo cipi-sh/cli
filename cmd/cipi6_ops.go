@@ -707,7 +707,7 @@ var cipi6Ops = []c6Op{
 		Verb:    "rules",
 		Aliases: []string{"show"},
 		Short:   "The rules as they are applied",
-		Long:    "The rules as they are applied: redirects, pages, translations, performance.",
+		Long:    "The rules as they are applied: {rules, redirects, translations, performance} — rules is the list of page rules.",
 		Method:  "GET",
 		Path:    "/apps/{name}/optimizer/rules",
 		Ability: "optimizer-view",
