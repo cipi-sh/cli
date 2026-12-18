@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The PHP settings (php.ini) of the server and of each app (Cipi 5.35.0,
+// The PHP settings (php.ini) of the server and of each app (Cipi 6.0.0,
 // cipi/api 1.63.0). The server's are written for every PHP installed, FPM and
 // CLI; an app's go in its PHP-FPM pool. What can be written is the server's
 // catalog ("php ini keys"); resetting everything at once is the server's
@@ -270,7 +270,7 @@ func phpIniUnset(app string, args []string) error {
 var phpIniCmd = &cobra.Command{
 	Use:   "ini",
 	Short: "The server's PHP settings (php.ini): limits, timeouts, OPcache",
-	Long: `Read and change the PHP settings of the server (Cipi 5.35.0+, cipi/api
+	Long: `Read and change the PHP settings of the server (Cipi 6.0.0+, cipi/api
 1.63.0+): memory and upload limits, timeouts, error display, sessions,
 OPcache. A value is written for every PHP installed, FPM and CLI — web
 requests, queue workers, artisan and cron alike. An app with a value of its
@@ -362,7 +362,7 @@ var phpIniUnsetCmd = &cobra.Command{
 var appsIniCmd = &cobra.Command{
 	Use:   "ini",
 	Short: "An app's PHP settings (php.ini), in its PHP-FPM pool",
-	Long: `Read and change the PHP settings of one app (Cipi 5.35.0+, cipi/api
+	Long: `Read and change the PHP settings of one app (Cipi 6.0.0+, cipi/api
 1.63.0+). An app follows the server's values ('cipi-cli php ini') unless it
 has one of its own, written in its PHP-FPM pool: web requests only — queue
 workers, artisan and cron run on PHP's CLI, with the server's values.

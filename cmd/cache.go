@@ -30,7 +30,7 @@ type pageCache struct {
 	// The app's own paths that are never cached, on top of the server's rules.
 	Exclude    []string `json:"exclude"`
 	ExcludeMax int      `json:"exclude_max"`
-	// The app's own cookies that keep a request out of its cache (Cipi 5.35.0,
+	// The app's own cookies that keep a request out of its cache (Cipi 6.0.0,
 	// cipi/api 1.63): absent on an older server.
 	Cookies      []string `json:"cookies,omitempty"`
 	CookiesMax   int      `json:"cookies_max,omitempty"`

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Cipi 5.35.0 / cipi/api 1.63: the PHP settings of the server and of each
+// Cipi 6.0.0 / cipi/api 1.63: the PHP settings of the server and of each
 // app, and the cookies of its own that keep a request out of an app's page
 // cache.
 

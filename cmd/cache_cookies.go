@@ -10,7 +10,7 @@ import (
 )
 
 // The cookies of its own that keep a request out of an app's page cache
-// (Cipi 5.35.0, cipi/api 1.63.0): a currency or a language chosen through a
+// (Cipi 6.0.0, cipi/api 1.63.0): a currency or a language chosen through a
 // cookie makes another page, and Cipi cannot know every plugin's.
 
 // cacheCookiesMax is the server's own limit.
@@ -49,7 +49,7 @@ var cacheCookiesCmd = &cobra.Command{
 	Use:   "cookies <app> [add|remove|set <name>...]",
 	Short: "The cookies of its own that keep a request out of an app's cache",
 	Long: `The cookies of its own that keep a request out of an app's page cache
-(Cipi 5.35.0+, cipi/api 1.63.0+), on top of the ones Cipi knows for every app:
+(Cipi 6.0.0+, cipi/api 1.63.0+), on top of the ones Cipi knows for every app:
 a login or a session of WordPress, WooCommerce, PHP and Laravel.
 
 For a cookie that changes the page: a currency or a language chosen through
