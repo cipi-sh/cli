@@ -640,3 +640,37 @@ func TestBalancerDeployCommandAsksFirst(t *testing.T) {
 		t.Error("the help does not say how it goes, or which abilities it takes")
 	}
 }
+
+// A backup profile keeps the buckets of Cipi Storage: --buckets and the storage scope go to the panel as they are.
+func TestBackupProfileBuckets(t *testing.T) {
+	c := &cobra.Command{Use: "x"}
+	addBackupProfileFlags(c)
+	if err := c.Flags().Set("scope", "storage"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Flags().Set("buckets", "media,docs-*"); err != nil {
+		t.Fatal(err)
+	}
+	body := backupProfileBody(c)
+	got, _ := body["buckets"].([]string)
+	if body["scope"] != "storage" || strings.Join(got, "|") != "media|docs-*" {
+		t.Fatalf("body = %#v", body)
+	}
+
+	e := &cobra.Command{Use: "y"}
+	addBackupProfileFlags(e)
+	if err := e.Flags().Set("buckets", ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := backupProfileBody(e)["buckets"].([]string); !ok || len(b) != 0 {
+		t.Fatalf(`--buckets "" must send an empty list (it clears it): %#v`, backupProfileBody(e)["buckets"])
+	}
+
+	var p backupProfile
+	if err := json.Unmarshal([]byte(`{"name":"media","scope":"storage","buckets":["media"]}`), &p); err != nil || len(p.Buckets) != 1 || p.Buckets[0] != "media" {
+		t.Fatalf("decode: %+v %v", p, err)
+	}
+	if !strings.Contains(backupProfileFlagsHelp, "--buckets media,docs-*") || !strings.Contains(backupProfileFlagsHelp, "all|files|db|storage") {
+		t.Fatal("help: --buckets and the storage scope")
+	}
+}
