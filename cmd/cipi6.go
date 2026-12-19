@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cipi-sh/cli/internal/output"
 	"github.com/cipi-sh/cli/pkg/api"
@@ -44,6 +45,7 @@ const (
 	c6JSON                 // a JSON object: a file, "-" for standard input, or the object itself
 	c6Pairs                // key=value words: sent as an object
 	c6Secret               // never an argument: asked for, or read from standard input
+	c6File                 // a file's text: a file of this machine, or "-" for standard input; sent as its text
 )
 
 // c6Arg is one value of an operation.
@@ -52,7 +54,9 @@ type c6Arg struct {
 	Flag string // "" for a positional (in the order of Args), else the flag's name
 	Kind c6Kind
 	Re   *regexp.Regexp // what it has to look like (c6Str, and each item of c6List)
+	Not  *regexp.Regexp // what it may not hold anywhere (the API's lookaheads, which Go's regexp has not)
 	Is   string         // what it is, for the refusal
+	Size int            // c6File: the most it may be, in KB
 	Req  bool
 	Min  int
 	Max  int
@@ -80,10 +84,11 @@ type c6Op struct {
 	Doing   string // said before a job: "Applying the rules of '{name}'..."
 	Done    string // said after, when the server printed nothing
 	Render  func(data interface{}, in map[string]interface{})
-	Out     bool   // --out <file>: what the server printed is written to a file
-	Bare    bool   // also what its group does when no verb is given
-	When    string // the positional that may be left out…
-	Without *c6Op  // …and the operation that runs then (a "show" for a "set")
+	Out     bool     // --out <file>: what the server printed is written to a file
+	Bare    bool     // also what its group does when no verb is given
+	OneOf   []string // of these values, one is given — and one only
+	When    string   // the positional that may be left out…
+	Without *c6Op    // …and the operation that runs then (a "show" for a "set")
 }
 
 var (
@@ -132,6 +137,16 @@ var (
 	c6ReCount    = regexp.MustCompile(`^([1-9]\d{0,11}|none)$`)
 	c6ReOrigin   = regexp.MustCompile(`^(\*|https?://[A-Za-z0-9.*-]{1,253}(:\d{1,5})?)$`)
 	c6RePrefix   = regexp.MustCompile(`^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$`)
+	c6ReImage    = regexp.MustCompile(`^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?/)?[a-z0-9]([a-z0-9._/-]{0,198}[a-z0-9])?(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[a-f0-9]{64})?$`)
+	c6RePorts    = regexp.MustCompile(`^\d{1,5}(,\d{1,5}){0,7}$`)
+	c6ReCPath    = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,200}$`)
+	c6ReGit      = regexp.MustCompile(`^(https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?/|git@[A-Za-z0-9.-]{1,253}:|ssh://git@[A-Za-z0-9.-]{1,253}(:\d{1,5})?/)[A-Za-z0-9._~/-]{1,300}$`)
+	c6ReGitRef   = regexp.MustCompile(`^[A-Za-z0-9._]([A-Za-z0-9._/-]{0,98}[A-Za-z0-9._-])?$`)
+	c6ReRelPath  = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$`)
+	c6ReRegistry = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$`)
+	c6ReRegToken = regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`)
+	c6NotUp      = regexp.MustCompile(`\.\.`)    // a path that goes up
+	c6NotUpSlash = regexp.MustCompile(`\.\.|//`) // …or holds an empty part
 	c6ReBalancer = c6ReApp
 )
 
@@ -251,7 +266,7 @@ func c6CheckWord(a c6Arg, word string) error {
 		}
 		return fmt.Errorf("%s is one of: %s", label, strings.Join(a.Enum, ", "))
 	}
-	if a.Re != nil && !a.Re.MatchString(word) {
+	if (a.Re != nil && !a.Re.MatchString(word)) || (a.Not != nil && a.Not.MatchString(word)) {
 		is := a.Is
 		if is == "" {
 			is = "not what was given"
@@ -294,6 +309,33 @@ func c6ReadJSON(a c6Arg, word string, stdin io.Reader) (json.RawMessage, error) 
 		return nil, err
 	}
 	return compact, nil
+}
+
+// c6ReadFile reads a file's text — a file of this machine, or standard input
+// ("-") — to send as it is, every line of it: a compose file.
+func c6ReadFile(a c6Arg, word string, stdin io.Reader) (string, error) {
+	max := int64(a.Size) * 1024
+	var raw []byte
+	var err error
+	if word == "-" {
+		raw, err = io.ReadAll(io.LimitReader(stdin, max+1))
+	} else {
+		var f *os.File
+		if f, err = os.Open(word); err == nil {
+			defer f.Close()
+			raw, err = io.ReadAll(io.LimitReader(f, max+1))
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", a.Name, err)
+	}
+	if int64(len(raw)) > max {
+		return "", fmt.Errorf("%s is too large: %d KB at most", a.Name, a.Size)
+	}
+	if strings.TrimSpace(string(raw)) == "" || strings.ContainsRune(string(raw), 0) || !utf8.Valid(raw) {
+		return "", fmt.Errorf("%s: %s is empty, or is not text", a.Name, word)
+	}
+	return string(raw), nil
 }
 
 // c6Collect reads the values of an operation from the words and the flags of
@@ -379,6 +421,24 @@ func c6Collect(op c6Op, cmd *cobra.Command, words []string, stdin io.Reader) (ma
 	if next < len(words) {
 		return nil, fmt.Errorf("%q: one word too many", words[next])
 	}
+	if len(op.OneOf) > 0 {
+		var given, flags []string
+		for _, name := range op.OneOf {
+			flag := name
+			for _, a := range op.Args {
+				if a.Name == name && a.Flag != "" {
+					flag = a.Flag
+				}
+			}
+			flags = append(flags, "--"+flag)
+			if _, ok := in[name]; ok {
+				given = append(given, "--"+flag)
+			}
+		}
+		if len(given) != 1 {
+			return nil, fmt.Errorf("one of %s is required — and one only", strings.Join(flags, ", "))
+		}
+	}
 	return in, nil
 }
 
@@ -404,6 +464,8 @@ func c6One(a c6Arg, word string, stdin io.Reader) (interface{}, error) {
 		return nil, fmt.Errorf("%s is on or off", a.Name)
 	case c6JSON:
 		return c6ReadJSON(a, word, stdin)
+	case c6File:
+		return c6ReadFile(a, word, stdin)
 	}
 	if err := c6CheckWord(a, word); err != nil {
 		return nil, err
@@ -552,7 +614,7 @@ func c6Secrets(op c6Op, cmd *cobra.Command, in map[string]interface{}, stdin io.
 			}
 			value = output.ReadSecret(c6Fill(a.Help, in) + ": ")
 		}
-		if err := c6CheckWord(c6Arg{Name: a.Name, Re: a.Re, Is: a.Is}, value); err != nil {
+		if err := c6CheckWord(c6Arg{Name: a.Name, Re: a.Re, Not: a.Not, Is: a.Is}, value); err != nil {
 			return fmt.Errorf("%s is %s", a.Name, a.Is)
 		}
 		in[a.Name] = value

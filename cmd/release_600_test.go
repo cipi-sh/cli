@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -198,6 +199,12 @@ func TestCipi6SendsWhatTheAPITakes(t *testing.T) {
 		{"db slowlog", "digest", []string{"--app=shop", "--range=24h"}, "GET", "/api/dbs/slowlog/digest", "app=shop&range=24h", ""},
 		{"wp", "update", []string{"blog", "--what=plugins", "--only=akismet,woocommerce"}, "POST", "/api/apps/blog/wordpress/update", "", `{"only":["akismet","woocommerce"],"what":"plugins"}`},
 		{"docker", "add", []string{"mail", "--preset=mailpit", "--app=shop", "--env", "TZ=Europe/Rome", "--env", "LIST=a,b"}, "POST", "/api/docker/services", "", `{"app":"shop","env":{"LIST":"a,b","TZ":"Europe/Rome"},"name":"mail","preset":"mailpit"}`},
+		{"docker", "add", []string{"worker", "--image=ghcr.io/acme/worker:1.4", "--port=9000,9001", "--volume=/data", "--command=worker --queue=high"}, "POST", "/api/docker/services", "", `{"command":"worker --queue=high","image":"ghcr.io/acme/worker:1.4","name":"worker","port":"9000,9001","volume":"/data"}`},
+		{"docker", "add", []string{"stack", "--git=git@github.com:acme/stack.git", "--branch=main", "--path=deploy"}, "POST", "/api/docker/services", "", `{"branch":"main","git":"git@github.com:acme/stack.git","name":"stack","path":"deploy"}`},
+		{"docker", "add", []string{"shop", "--staged", "--memory=1g"}, "POST", "/api/docker/services", "", `{"memory":"1g","name":"shop","staged":true}`},
+		{"docker", "key", []string{"stack"}, "POST", "/api/docker/keys/stack", "", ``},
+		{"docker", "logout", []string{"ghcr.io"}, "DELETE", "/api/docker/registries/ghcr.io", "", ``},
+		{"docker", "logs", []string{"shop", "--container=web"}, "GET", "/api/docker/services/shop/logs", "container=web", ``},
 		{"mailer", "check", nil, "GET", "/api/mailer/check", "", ""},
 		{"mailer", "check", []string{"shop.example.com"}, "GET", "/api/mailer/check", "domain=shop.example.com", ""},
 		{"mailer", "install", []string{"mail.example.com", "--port=2525", "--implicit=off"}, "POST", "/api/mailer/install", "", `{"hostname":"mail.example.com","implicit":"off","port":2525}`},
@@ -295,7 +302,17 @@ func TestCipi6RefusesBeforeARequestIsMade(t *testing.T) {
 		{"analytics", "show", []string{"shop", "--range=10y"}, "--range is one of"},
 		{"analytics", "show", []string{"shop", "--from=yesterday"}, "is not a day"},
 		{"db pitr", "recover", []string{"shop_db", "--to=2026-12-18 14:30:00' --purge"}, "is not a moment"},
-		{"docker", "add", []string{"mail"}, "--preset is required"},
+		{"docker", "add", []string{"mail"}, "one of --preset, --image, --git, --staged is required"},
+		{"docker", "add", []string{"mail", "--preset=mailpit", "--image=nginx:1"}, "and one only"},
+		{"docker", "add", []string{"svc", "--image=a/../b:1", "--port=80"}, "is not an image"},
+		{"docker", "add", []string{"svc", "--image=a//b:1", "--port=80"}, "is not an image"},
+		{"docker", "add", []string{"svc", "--image=x:1", "--port=80", "--volume=/data/../etc"}, "is not a folder of the container"},
+		{"docker", "add", []string{"svc", "--git=file:///etc"}, "is not a repository"},
+		{"docker", "add", []string{"svc", "--git=https://user:tok@github.com/a/b.git"}, "is not a repository"},
+		{"docker", "add", []string{"svc", "--git=https://github.com/a/b.git", "--path=../../etc"}, "is not a path in the repository"},
+		{"docker", "add", []string{"svc", "--git=https://github.com/a/b.git", "--branch=--upload-pack=id"}, "is not a branch or a tag"},
+		{"docker", "stage", []string{"svc", "/nonexistent/compose.yml"}, "no such file"},
+		{"docker", "login", []string{"GHCR.io", "--username=a"}, "is not a registry"},
 		{"docker", "add", []string{"mail", "--preset=evil/image"}, "--preset is one of"},
 		{"docker", "add", []string{"mail", "--preset=mailpit", "--env", "BAD KEY=x"}, "is not <name>=<value>"},
 		{"mailer", "install", []string{"Mail.Example.com"}, "is not a domain"},
@@ -374,6 +391,54 @@ func TestCipi6SecretsAreNeverArguments(t *testing.T) {
 	tc := c6Command(tok)
 	if tc.Flags().Lookup("token") != nil || tc.Flags().Lookup("token-stdin") == nil {
 		t.Error("secscan wpscan-token: the token is a flag's value, or has no -stdin switch")
+	}
+}
+
+// A compose file goes as its text, every line, from a file of this machine or standard input; a registry's token only
+// from standard input.
+func TestCipi6DockerSendsAComposeFileAndAToken(t *testing.T) {
+	op := c6OpOf(t, "docker", "stage")
+	c := c6Command(op)
+	file := filepath.Join(t.TempDir(), "compose.yml")
+	yml := "services:\n  web:\n    image: nginx:1.27\n    ports: [\"8080:80\"]\n"
+	if err := os.WriteFile(file, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{file, "-"} {
+		in, err := c6Collect(op, c, []string{"shop", word}, strings.NewReader(yml))
+		if err != nil || in["compose"] != yml {
+			t.Errorf("%s: %v %v", word, in["compose"], err)
+			continue
+		}
+		path, body, err := c6Request(op, in)
+		if err != nil || path != "/api/docker/staged/shop" || !reflect.DeepEqual(body, map[string]interface{}{"compose": yml}) {
+			t.Errorf("stage %s: %s %v %v", word, path, body, err)
+		}
+	}
+	for _, bad := range []string{"", "   \n", "a\x00b", "\xff\xfe", strings.Repeat("#", 256*1024+1)} {
+		if _, err := c6Collect(op, c, []string{"shop", "-"}, strings.NewReader(bad)); err == nil {
+			t.Errorf("%.20q was sent as a compose file", bad)
+		}
+	}
+
+	login := c6OpOf(t, "docker", "login")
+	lc := c6Command(login)
+	if lc.Flags().Lookup("password") != nil || lc.Flags().Lookup("password-stdin") == nil {
+		t.Fatal("docker login: the token is a flag's value, or has no -stdin switch")
+	}
+	_ = lc.Flags().Set("username", "acme")
+	_ = lc.Flags().Set("password-stdin", "true")
+	in, err := c6Collect(login, lc, []string{"ghcr.io"}, strings.NewReader(""))
+	if err == nil {
+		long := strings.Repeat("t", 2000)
+		err = c6Secrets(login, lc, in, strings.NewReader(long+"\n"))
+		if err == nil && in["password"] != long {
+			err = fmt.Errorf("the token was cut: %d", len(in["password"].(string)))
+		}
+	}
+	path, body, _ := c6Request(login, in)
+	if err != nil || path != "/api/docker/registries/ghcr.io" || body["username"] != "acme" {
+		t.Errorf("login: %s %v %v", path, body, err)
 	}
 }
 
