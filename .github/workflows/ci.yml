@@ -16,19 +16,26 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # gofmt is not checked yet: cmd/www.go on main is not gofmt-clean. Once it
-  # is, add `test -z "$(gofmt -l .)"` here.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Formatted with gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::not formatted with gofmt (run gofmt -w on them):"
+            echo "$unformatted"
+            exit 1
+          fi
 
       - name: Build
         run: go build -o cipi-cli .
@@ -46,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -63,7 +70,7 @@ jobs:
             arch="${target#*/}"
             ext=""
             if [ "$os" = windows ]; then ext=".exe"; fi
-            if GOOS="$os" GOARCH="$arch" go build -o "$RUNNER_TEMP/cipi-cli-${os}-${arch}${ext}" .; then
+            if CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -o "$RUNNER_TEMP/cipi-cli-${os}-${arch}${ext}" .; then
               echo "built ${target}"
             else
               echo "::error::cipi-cli does not build for ${target}"
@@ -76,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 

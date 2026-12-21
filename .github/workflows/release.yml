@@ -124,13 +124,15 @@ jobs:
           ldflags="-s -w -X github.com/cipi-sh/cli/cmd.Version=${TAG} -X github.com/cipi-sh/cli/cmd.BuildTime=${build_time}"
           mkdir -p dist
           # The same list as the cross job of ci.yml, which builds it on every
-          # pull request. `cipi-cli update` looks for cipi-cli-<os>-<arch>.
+          # pull request. `cipi-cli update` looks for cipi-cli-<os>-<arch>
+          # (.exe on Windows). CGO_ENABLED=0: static binaries everywhere; the
+          # native build of linux/amd64 linked glibc until 1.32.
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os="${target%/*}"
             arch="${target#*/}"
             ext=""
             if [ "$os" = windows ]; then ext=".exe"; fi
-            GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "dist/cipi-cli-${os}-${arch}${ext}" .
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "dist/cipi-cli-${os}-${arch}${ext}" .
           done
           cd dist && sha256sum -- * > checksums.txt
           cat checksums.txt

@@ -73,28 +73,36 @@ var wwwAddCmd = &cobra.Command{
 	Use:   "add <app>",
 	Short: "Add www/apex counterpart alias",
 	Args:  cobra.ExactArgs(1),
-	RunE:  func(cmd *cobra.Command, args []string) error { return runWWWAsyncAction(args[0], "add", "Adding www alias") },
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runWWWAsyncAction(args[0], "add", "Adding www alias")
+	},
 }
 
 var wwwForceToRootCmd = &cobra.Command{
 	Use:   "force-to-root <app>",
 	Short: "301 redirect www → apex",
 	Args:  cobra.ExactArgs(1),
-	RunE:  func(cmd *cobra.Command, args []string) error { return runWWWAsyncAction(args[0], "force-to-root", "Forcing www → apex") },
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runWWWAsyncAction(args[0], "force-to-root", "Forcing www → apex")
+	},
 }
 
 var wwwForceFromRootCmd = &cobra.Command{
 	Use:   "force-from-root <app>",
 	Short: "301 redirect apex → www",
 	Args:  cobra.ExactArgs(1),
-	RunE:  func(cmd *cobra.Command, args []string) error { return runWWWAsyncAction(args[0], "force-from-root", "Forcing apex → www") },
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runWWWAsyncAction(args[0], "force-from-root", "Forcing apex → www")
+	},
 }
 
 var wwwClearCmd = &cobra.Command{
 	Use:   "clear <app>",
 	Short: "Clear www canonical redirect",
 	Args:  cobra.ExactArgs(1),
-	RunE:  func(cmd *cobra.Command, args []string) error { return runWWWAsyncAction(args[0], "clear", "Clearing www redirect") },
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runWWWAsyncAction(args[0], "clear", "Clearing www redirect")
+	},
 }
 
 func init() {
