@@ -12,7 +12,7 @@ Instructions for AI coding agents (Claude Code, Cursor, Copilot…) and for peop
 | --- | --- |
 | Stack | Go 1.23 |
 | Default branch | `main` — branch from it, open pull requests against it, never push to it |
-| Release | Maintainers release: a Git tag `vX.Y`; binaries are built from it. |
+| Release | A release is a pull request that runs `python3 .github/scripts/changelog.py release`: on merge, the release workflow tags `vX.Y.Z` and attaches the binaries to the GitHub release. |
 | Tests | [Run the tests](#run-the-tests) |
 
 It is one of the ten repositories of the Cipi ecosystem: [cipi](https://github.com/cipi-sh/cipi) (the core), [website](https://github.com/cipi-sh/website), [api](https://github.com/cipi-sh/api), [gui](https://github.com/cipi-sh/gui), [cli](https://github.com/cipi-sh/cli), [sdk](https://github.com/cipi-sh/sdk), [cache-wp](https://github.com/cipi-sh/cache-wp), [cache-php](https://github.com/cipi-sh/cache-php), [agent](https://github.com/cipi-sh/agent), [whmcs](https://github.com/cipi-sh/whmcs). The core is the source of truth: the API calls `sudo cipi …`; the panel, the SDK, cipi-cli and WHMCS call the API; the website documents all of it.
@@ -51,9 +51,9 @@ Everything is in **English**: code, comments, messages, docs, commits, pull requ
 
 ## Rules of cipi-cli
 
-- Go 1.23. `gofmt`, `go vet ./...` and `go test ./...` must pass (CI runs them).
+- Go 1.23. `go build`, `go vet ./...`, `go test ./...` and the build for every platform of a release must pass (CI runs them). Run `gofmt` on the files you touch: CI will check it once `cmd/www.go` is formatted.
 - Commands and flags are named as the core names them; a command that needs a newer API or core says which ("API 1.63+, Cipi 6.0+").
-- Releases: only `vX.Y` tags make a release (`release.yml`).
+- `CHANGELOG.md` keeps an `## [Unreleased]` section: every change adds its entry there. A release is a pull request that runs `python3 .github/scripts/changelog.py release`; on merge, `release.yml` tags `vX.Y.Z`, builds the binaries (Linux, macOS, Windows; amd64 and arm64) and attaches them to the GitHub release.
 - Never print a token; read it from the config or the environment.
 
 ## Definition of done

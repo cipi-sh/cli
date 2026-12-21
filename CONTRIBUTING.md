@@ -14,7 +14,7 @@ Not sure which repository? Report it in [cipi-sh/cipi](https://github.com/cipi-s
 
 ## Report a vulnerability
 
-**Never in a public issue.** Use [private vulnerability reporting](https://github.com/cipi-sh/cli/security/advisories/new): only the maintainers see it, and we work on the fix with you there. See [SECURITY.md](https://github.com/cipi-sh/cipi/blob/master/SECURITY.md).
+**Never in a public issue.** Use [private vulnerability reporting](https://github.com/cipi-sh/cli/security/advisories/new): only the maintainers see it, and we work on the fix with you there. Our [security policy](https://github.com/cipi-sh/cli/security/policy) says what happens next.
 
 ## Propose a feature
 

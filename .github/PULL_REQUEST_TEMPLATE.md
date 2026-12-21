@@ -29,5 +29,5 @@ Fixes #
 - [ ] No secrets, tokens or personal data in the code, the tests or this description.
 - [ ] The title and every commit follow CONTRIBUTING.md (`python3 .github/scripts/pr_policy.py range origin/main..HEAD`); no AI attribution anywhere.
 - [ ] `CHANGELOG.md` has the entry, where the repository keeps one.
-- [ ] `gofmt`, `go vet` and `go test ./...` pass.
+- [ ] `go vet ./...` and `go test ./...` pass; `gofmt` on the files I touched.
 <!-- Maintainers add: the version, the ADR, the website, the board's Release. -->
