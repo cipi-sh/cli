@@ -6,6 +6,10 @@ Versions are SemVer, X.Y.Z, tagged `vX.Y.Z` from the first release after 1.32. E
 
 ## [Unreleased]
 
+### Added
+
+- Binaries for Windows on amd64 and arm64 (`cipi-cli-windows-amd64.exe`, `cipi-cli-windows-arm64.exe`), built with the others for every release. `cipi-cli update` does not update them yet: it looks for a file named without `.exe`.
+
 ## [1.32] — 2026-12-21
 
 ### Added
