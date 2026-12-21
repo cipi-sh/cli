@@ -8,7 +8,11 @@ Versions are SemVer, X.Y.Z, tagged `vX.Y.Z` from the first release after 1.32. E
 
 ### Added
 
-- Binaries for Windows on amd64 and arm64 (`cipi-cli-windows-amd64.exe`, `cipi-cli-windows-arm64.exe`), built with the others for every release. `cipi-cli update` does not update them yet: it looks for a file named without `.exe`.
+- Binaries for Windows on amd64 and arm64 (`cipi-cli-windows-amd64.exe`, `cipi-cli-windows-arm64.exe`), built with the others for every release. `cipi-cli update` updates them: it looks for the `.exe` on Windows, and puts the running binary aside as `cipi-cli.exe.old` (Windows does not let a running program be overwritten), which the next update removes.
+
+### Changed
+
+- The Linux binaries are static, as the macOS and Windows ones already were: `cipi-cli-linux-amd64` linked the system's C library up to 1.32, so it did not start on a system without glibc (Alpine, a `scratch` container).
 
 ## [1.32] — 2026-12-21
 

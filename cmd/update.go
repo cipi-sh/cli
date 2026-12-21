@@ -83,7 +83,7 @@ flag, which can point at an older tag). Refuses to downgrade unless --force.
 			}
 		}
 
-		assetName := fmt.Sprintf("cipi-cli-%s-%s", runtime.GOOS, runtime.GOARCH)
+		assetName := releaseAssetName(runtime.GOOS, runtime.GOARCH)
 		assetURL := findAsset(release.Assets, assetName)
 		if assetURL == "" {
 			output.Error("No prebuilt binary for %s/%s in release %s", runtime.GOOS, runtime.GOARCH, latest)
@@ -254,7 +254,25 @@ func verifyChecksum(data []byte, assetName, checksumURL string) error {
 	return nil
 }
 
+// releaseAssetName is the file of a release built for goos/goarch, as
+// release.yml names it: the Windows binaries end in .exe.
+func releaseAssetName(goos, goarch string) string {
+	name := fmt.Sprintf("cipi-cli-%s-%s", goos, goarch)
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
 func replaceBinary(exePath string, data []byte) error {
+	return replaceBinaryOn(runtime.GOOS, exePath, data)
+}
+
+// replaceBinaryOn writes the new binary next to the old one, then puts it in
+// its place. Windows refuses to overwrite a running .exe but lets it be
+// renamed: the running one becomes <name>.old (removed by the next update),
+// and the new one takes its name.
+func replaceBinaryOn(goos, exePath string, data []byte) error {
 	dir := filepath.Dir(exePath)
 	tmp, err := os.CreateTemp(dir, ".cipi-cli-update-*")
 	if err != nil {
@@ -272,6 +290,18 @@ func replaceBinary(exePath string, data []byte) error {
 	}
 	if err := os.Chmod(tmpName, 0755); err != nil {
 		return err
+	}
+	if goos == "windows" {
+		old := exePath + ".old"
+		_ = os.Remove(old)
+		if err := os.Rename(exePath, old); err != nil {
+			return err
+		}
+		if err := os.Rename(tmpName, exePath); err != nil {
+			_ = os.Rename(old, exePath)
+			return err
+		}
+		return nil
 	}
 	return os.Rename(tmpName, exePath)
 }
