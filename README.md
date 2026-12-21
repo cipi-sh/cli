@@ -165,6 +165,9 @@ cipi-cli apps env order <name> KEY... [--after|--before KEY]  Move .env keys (5.
 cipi-cli apps auth show|create|update|delete  Manage shared auth.json (Cipi 5.0.3+)
 cipi-cli apps basicauth status|enable|disable HTTP Basic Auth
 cipi-cli apps disable-functions list|add <name> PHP functions disabled in the app's PHP-FPM pool (5.28.1+)
+cipi-cli apps ini list <name>                The app's PHP settings (php.ini), with the server's value it follows (6.0.0+)
+cipi-cli apps ini set <name> <key>=<value>… Set some in its PHP-FPM pool: upload_max_filesize=64M memory_limit=512M
+cipi-cli apps ini unset <name> <key>…       Take them back: it follows the server again
 cipi-cli apps sbom <name> [-o file]         What the release is made of: CycloneDX, SPDX (5.29.0+)
 cipi-cli audit-log [--days] [--app] [--verify] The panel API's audit trail and its hash chain (API 1.57+)
 cipi-cli apps node status|restart <name>    Node app status / blue-green restart (5.4.0+)
@@ -189,6 +192,8 @@ Alias: `app` → `apps`.
 **Clone and status** (Cipi 5.26.0+ / API 1.55+): `apps clone <name> --domain staging.example.com --env staging` copies a Laravel app (its `.env` without secrets, Octane, Reverb, search, a copy of the database) or a custom app — its files, and for each database one of its own whose user signs in with the source's password; the CLI lists them, and what in the copy still names the source's database. `--no-db` makes them empty. Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are copied as a preview (`previews create`). `apps status <name>` (alias `apps health`) says how the app is doing inside: the scheduler's last run, the processes Supervisor runs for it, the size of its databases and Valkey, and what is wrong in its `.env` — APP_DEBUG on in production, a queue with no worker, Horizon not running, an SQLite file inside the release. `--json` prints it as the API gives it.
 
 **PHP functions disabled for one app** (Cipi 5.28.1+ / API 1.56+): `apps disable-functions list <name>` shows the functions disabled in the app's PHP-FPM pool — web requests only: queue workers, artisan and cron run on PHP's CLI — and what Cipi's webhook pools disable; `apps disable-functions add <name> exec,shell_exec,system` adds them (an async job: the PHP-FPM of the app's PHP version restarts). Nothing is disabled unless you add it. Taking a function off the list is the server's: `sudo cipi ini disable remove <function> --app=<name>` — there is no remove here, and the API has none either.
+
+**PHP settings (php.ini)** (Cipi 6.0.0+ / API 1.63+): `php ini` shows every setting of the server with its value and where it comes from — the server's own (written for every PHP installed, FPM and CLI: web requests, queue workers, artisan and cron alike), what Cipi writes for the server's RAM, or PHP's default; `apps ini list <name>` the same for one app, with the server's value it follows and whether it has one of its own in its PHP-FPM pool. `php ini set upload_max_filesize=64M max_input_vars=5000` and `apps ini set <name> memory_limit=512M` are async jobs: every pair is checked before any is written, PHP-FPM restarts once, and `post_max_size` and `memory_limit` are raised with an upload size they would cap — the command says so. `unset` takes a value back. Only the settings `php ini keys` lists can be written: `open_basedir`, `disable_functions`, `auto_prepend_file`, `extension` and the like are refused, with why. Resetting everything at once is the server's: `sudo cipi ini reset`.
 
 **The deploy key of an app** (Cipi 5.34.0+ / API 1.62+): `apps deploy-key show <name>` prints the SSH key the app reads its Git repository with — alone on its line, to be copied; `--raw` prints the key and nothing else — its fingerprint, the repository, whether Cipi put it on the Git provider and, when it did not, where to add it. `apps deploy-key regenerate <name>` makes a new one: with a token for the provider saved on the server the new key is put on the repository first, checked, and the old one taken off. It asks first on a terminal and needs `-y` without one, and it is refused while a deploy of the app runs. **When the provider refuses the new key** — typically HTTP 404: the saved token may not manage that repository's deploy keys — nothing changes and the command says why and how to go on: `apps deploy-key regenerate <name> --manual` does not ask the provider at all — the key is made and printed, you add it to the repository's deploy keys, and deploys of the app fail until you do. As on the server, `apps deploy-key <name>` shows it and `apps deploy-key <name> --regenerate [--manual]` makes a new one. `show` needs the `apps-view` or the `deploy-manage` ability, `regenerate` `deploy-manage`.
 
@@ -380,6 +385,10 @@ cipi-cli cache exclude <app>                The paths of its own the app never c
 cipi-cli cache exclude <app> add '/cart*' /feed
 cipi-cli cache exclude <app> remove /feed   --all for none of its own
 cipi-cli cache exclude <app> set '/cart*,/feed'
+cipi-cli cache cookies <app>                The cookies of its own that keep a request out of the cache (6.0.0+)
+cipi-cli cache cookies <app> add wmc_current_currency 'pll_*'
+cipi-cli cache cookies <app> remove <name>  --all for none of its own
+cipi-cli cache cookies <app> set 'pll_*,currency'
 cipi-cli cache clear <app>                  Delete the cached pages now
 cipi-cli cache purge <app> <page>...        Delete some pages only: /blog/post/, '/blog/*', a URL of the app (5.18.0+)
 cipi-cli cache object show <app>            WordPress: the object cache — Valkey, keys, reads found, the step left (5.20.0+)
@@ -509,6 +518,10 @@ Requires Cipi 5.9.0+, API 1.39+ and the `backups-view` (status, runs) / `backups
 ```
 cipi-cli php list                           Installed versions, FPM status, default (5.0.6+)
 cipi-cli php install <version>              Install PHP 8.3 / 8.4 / 8.5 / 8.6
+cipi-cli php ini                            The server's PHP settings (php.ini): value, and where it comes from (6.0.0+)
+cipi-cli php ini keys                       What can be set, and what cannot with why
+cipi-cli php ini set <key>=<value>…         Set some for every PHP installed, FPM and CLI: upload_max_filesize=64M
+cipi-cli php ini unset <key>…               Take them back: PHP's own default again
 cipi-cli octane show <app>                  Octane: which PHP answers requests, which runs the rest (5.17.0+)
 cipi-cli octane php <app> <version>         Put an Octane app on a PHP version, by its number
 cipi-cli octane restart <app>               Restart Octane on its build and check that it answers
@@ -862,6 +875,115 @@ cipi-cli serverless logs shop --since=30m
 
 Requires Cipi 5.31.0+, cipi/api 1.59+ and the abilities `serverless-view` (status, doctor, logs, eject) and `serverless-manage` (the rest).
 
+### Cipi 6: security in front of an app
+
+```
+cipi-cli shield                             Every app and what protects it
+cipi-cli shield show <app>                  Its rules: rate, ip, block, bots, waf
+cipi-cli shield apply <app> <rules.json>    Any of them at once — a file, - for standard input, or '{…}'; a part left out stays
+cipi-cli shield harden <app>                The rules that fit the kind of app (adds, takes nothing away)
+cipi-cli shield events <app> [--action=blocked|would-block|flagged] [--limit=50] [--path=/login]
+cipi-cli shield top <app> [--range=24h]     Who and what the WAF met most
+cipi-cli shield test <app> <path> [--method=POST] [--data='a=1'] [--agent=…] [--ip=…]
+cipi-cli shield off <app>                   Every rule gone, the WAF off
+cipi-cli waf [install|upgrade|restart]      The engine itself (Coraza) — one for the server
+cipi-cli waf failure open|closed            What happens to requests when the engine fails
+
+cipi-cli secscan                            Every app: scanned or not, when, what was found
+cipi-cli secscan on <app> [--profile=standard] [--schedule=weekly] [--at=03:30] [--notify=issues] [--engines=standard]
+cipi-cli secscan scan <app> [--profile=quick|standard|deep]
+cipi-cli secscan issues <app> [--severity=high] [--status=open] [--category=…]
+cipi-cli secscan issue <app> <code> ack|fixed|false-positive|reopen [--note='…']
+cipi-cli secscan report <app> [id]          The last report, or one by id — JSON with --json
+cipi-cli secscan page <app> <id> --format=html --out=report.html
+cipi-cli secscan tools [install|update]     The engines: Trivy, Gitleaks, Nuclei, WPScan, Nikto, Semgrep, ZAP
+cipi-cli secscan wpscan-token               Asked for, or --token-stdin: never an argument
+cipi-cli encryption                         Encryption at rest: its state, and nothing else
+```
+
+`shield apply` tests nginx before it is reloaded: rules it refuses change nothing. A WAF goes to `detect` first — `shield events <app> --action=would-block` shows what it would have stopped — and to `block` once that is clean. The scanner probes only the server's own apps, through 127.0.0.1; an issue keeps its code (`SHOP-12`) from scan to scan. The `pentest` profile, which submits forms, runs only with `--profile=pentest --pentest-confirmed`. Removing the WAF engine and everything about a disk's key (`cipi encryption enable|unlock|passphrase`) are the server's shell.
+
+### Cipi 6: a balancer, and a deploy without a gap
+
+```
+cipi-cli balancer create <name> <backend>... --domain=<domain> [--method=least-conn] [--health=/up] [--aliases=a,b]
+cipi-cli balancer create <name> <backend>... --tcp --port=3307 [--health-tcp] [--allow=10.0.0.0/8] [--proxy-protocol]
+cipi-cli balancer show <name>               Backends and their state, method, health check, canary
+cipi-cli balancer ssl <name>                A certificate for its name
+cipi-cli balancer apply <name> <config.json>   Any of: backends, method, health, canary, routes, options…
+cipi-cli balancer drain|undrain <name> <backend>
+cipi-cli balancer maintenance <name> on|off
+cipi-cli balancer stats <name>
+cipi-cli balancer deploy <name> <app>       A deploy on every backend, one at a time
+cipi-cli balancer deploy <name> <app> --server 10.0.0.11=web1 --server 10.0.0.12=web2 [--only=web1] [--dry-run]
+```
+
+A balancer lives on one server; each backend is a Cipi server with a profile of its own here. `balancer deploy` takes a backend out, deploys on it through its own panel, puts it back and waits until it passes its check before it touches the next: the name never stops answering. Which profile is which backend is found — a profile named as the backend's label, or whose address is the backend's — or said with `--server <backend>=<profile>`; a backend nobody answers for stops the command before anything is done. A deploy that fails stops the round and puts that backend back on the release it had (`--keep-drained` leaves it out): the backends before it run the new release, the ones after it the old. A backend found drained is deployed on and left as it was; the last one serving is deployed on without being taken out.
+
+### Cipi 6: mail and storage for the apps
+
+```
+cipi-cli mailer install <hostname> [--port=587] [--implicit=465|off]
+cipi-cli mailer check [domain]              Can this server deliver? Is each domain's DNS right?
+cipi-cli mailer port <port> [--implicit=…]  The port clients sign in on — another where a provider blocks 587
+cipi-cli mailer access <address>... | access-open
+cipi-cli mailer domain add <domain> [--limit=5000]    Its DKIM key, the records to publish, its first user
+cipi-cli mailer domain show|limit|rotate|remove <domain>
+cipi-cli mailer user add|password|remove <user@domain>
+cipi-cli mailer relay set <host> --user=<user> [--port=587] [--password-stdin] | relay off
+cipi-cli mailer test <from@domain> <to>
+cipi-cli mailer queue [flush|delete <id>|clear]
+cipi-cli mailer log [--hours=24] [--domain=…] [--lines=100]
+
+cipi-cli storage install                    Garage, one node: S3 on 127.0.0.1:3900
+cipi-cli storage bucket create <name> [--quota=20G] [--max-objects=…]
+cipi-cli storage bucket show|quota|delete <bucket>
+cipi-cli storage link <bucket> <app> [--scope=read|write|read-write] [--no-env]
+cipi-cli storage unlink <bucket> <app>
+cipi-cli storage key create|show|delete <name>
+cipi-cli storage allow <bucket> <key> [--scope=read|write|read-write|full] | deny <bucket> <key>
+cipi-cli storage lifecycle <bucket> [--expire-days=30] [--prefix=tmp/] [--abort-days=7] | lifecycle-off <bucket>
+cipi-cli storage cors <bucket> <origin>... | cors-off <bucket>
+cipi-cli storage public <bucket> --domain=<domain> | private <bucket>
+cipi-cli storage endpoint <domain> | endpoint-off
+```
+
+A password or a key's secret is printed by the command that made it, once — `mailer domain add`, `mailer user add|password`, `storage key create` — with the lines for a Laravel app's `.env`. A relay's password is asked for, or read with `--password-stdin`: it is never an argument. Delivery to the recipients is always their port 25: the port chosen here is the one clients sign in on; where the server's own provider blocks 25, `mailer check` says so and `mailer relay set` sends through a provider's SMTP. `storage link` gives each app a key of its own on the same bucket: a multi-tenant project shares its storage, not its credentials. Garage has no IAM policies, no versions of an object and no object lock — add the buckets to a backup profile (`cipi backup profile add … --scope=storage --buckets=…` on the server). Removing either service, and a bucket to or from a file, are the server's shell.
+
+### Cipi 6: what an app answers, what it is doing, its data
+
+```
+cipi-cli optimizer init <app>               A starter optimizer.json in the app's home
+cipi-cli optimizer preview <app> <path> [--rules=rules.json]   A page before and after, nothing applied
+cipi-cli optimizer apply <app> [rules.json] With a file: written and applied. Without: the one in the app's home
+cipi-cli optimizer on|off <app> · versions <app> · rollback <app> [version]
+cipi-cli optimizer tm <app> <lang> · tm-set <app> <lang> <entries.json> · missing <app> [--lang=it]
+cipi-cli optimizer images <app> [--formats=webp,avif] [--quality=80]
+
+cipi-cli traffic [--range=24h] · traffic show <app> [--range=1h] [--top=20] · traffic timing [on|off]
+cipi-cli analytics on <app> [--retention=12] [--anonymize] · analytics show <app> [--range=30d | --from= --to=]
+cipi-cli analytics off <app> [--purge] · analytics purge <app> [--before=2026-01-01] · analytics geo [update]
+
+cipi-cli db pitr [on --days=7 | off | base [database]]
+cipi-cli db pitr points <database>          How far back it can go
+cipi-cli db pitr recover <database> --ago=15m | --to='2026-12-18 14:30:00' [--as=<new name>]
+cipi-cli db slowlog [on --seconds=0.5 | off | clear] · db slowlog digest [--app=shop] [--range=24h]
+
+cipi-cli wp · wp status <app> · wp update <app> [--what=plugins] [--only=a,b] · wp rollback <app> [snapshot] · wp login <app>
+cipi-cli docker add <name> --preset=mailpit|gotenberg|rabbitmq|mongodb [--app=<app>] [--env NAME=value] · docker show|env|logs|remove <name>
+cipi-cli docker add <name> --image=vendor/name:tag --port=8080 [--volume=/data] [--command='…']      any image
+cipi-cli docker stage <name> compose.yml|- [--env NAME=value] · docker add <name> --staged [--env NAME=value]   a Compose project from a file
+cipi-cli docker key <name> · docker add <name> --git=<repository> [--branch=…] [--path=…]              …or from Git
+printf '%s' "$TOKEN" | cipi-cli docker login <registry> --username=<user> --password-stdin · docker logout <registry>
+cipi-cli swap [resize 2G | on | off | swappiness 10]
+cipi-cli ssh-port move <port> · ssh-port confirm · ssh-port revert
+cipi-cli real-ip [cdn bunny | proxy <address>... | tunnel | url <https://…> | proxy-protocol <address>...]
+cipi-cli cache params <app> [param...] · cache warm <app> on|off [--max=50] · cache warm-now <app>
+cipi-cli log-forward [test]
+```
+
+A recovery never writes over the database that is there: it makes a new one, with a user of its own, and the command prints its name and password. `ssh-port move` opens the new port beside the old one; without `ssh-port confirm` the server goes back by itself. A Docker service — a preset, an image, or a Compose project whose file the server reads and checks before anything runs (`docker stage` says what it would run, or each reason it will not) — is published on 127.0.0.1 only; a compose file goes as its text, and a registry's token only on standard input. Each of these checks its values before a request is made, with the patterns the API itself uses, and `--json` prints the API's answer as it is.
+
 ### Banned addresses: lift one ban, or all
 
 ```
@@ -1033,6 +1155,8 @@ A token only has the abilities it was created with: a feature added later (backu
 | A certificate of your own (`ssl custom show/install/remove`, `ssl install --replace-custom`) | 5.25.0 | 1.54+ |
 | The CAs of a private network (`ssl trust list/add/remove`, `ssl acme show/set/remove`) | 5.33.0 | 1.61+ |
 | The deploy key of an app (`apps deploy-key show/regenerate`, `--manual`), the Deployer's verbosity (`deploy -v/-vv/-vvv`, `deploy rollback -v…`), a database server replaced or removed (`db uninstall`, `--plan/--switch/--remove`), no database server on the machine in `db engines` | 5.34.0 | 1.62+ (`deploy-manage`, `dbs-manage`) |
+| The PHP settings of the server and of each app (`php ini`, `php ini keys|set|unset`, `apps ini list|set|unset`), an app's own cookies in the page cache (`cache cookies`) | 6.0.0 | 1.63+ (no new ability: `php-view`, `php-manage`, `apps-view`, `apps-edit`, `nginx-manage`) |
+| Cipi 6: `shield`, `waf`, `secscan`, `balancer` (and `balancer deploy`), `optimizer`, `traffic`, `analytics`, `swap`, `db pitr`, `db slowlog`, `wp`, `docker`, `mailer`, `storage`, `encryption`, `ssh-port`, `real-ip`, `log-forward`, `cache params|warm` | 6.0.0 | 1.63+ (`shield-*`, `secscan-*`, `balancer-*`, `optimizer-*`, `analytics-*`, `wordpress-*`, `docker-*`, `mailer-*`, `storage-*` — each `-view` and `-manage`; the others use `metrics-*`, `dbs-*`, `ssh-*`, `firewall-*`, `nginx-manage`, `status-view`) |
 
 New app PHP versions must be **8.3**, **8.4**, **8.5** (Cipi 4.5.4+), or **8.6** (Cipi 5.9.1+ / API 1.39.2+).
 

@@ -52,7 +52,9 @@ type backupProfile struct {
 	Encrypt bool `json:"encrypt"`
 	// ExcludePaths are left out of the app archives (Cipi 5.13.0+).
 	ExcludePaths []string `json:"exclude_paths"`
-	Covers       struct {
+	// Buckets are the buckets of Cipi Storage the profile keeps (Cipi 6.0.0+).
+	Buckets []string `json:"buckets"`
+	Covers  struct {
 		Apps      []string         `json:"apps"`
 		Databases []backupDatabase `json:"databases"`
 	} `json:"covers"`
@@ -319,7 +321,8 @@ Requires the backups-manage ability.`,
 }
 
 const backupProfileFlagsHelp = `What a run takes:
-  --scope all|files|db          apps and databases, only files, only databases
+  --scope all|files|db|storage  apps and databases, only files, only databases,
+                                only buckets (storage: Cipi 6.0.0+)
   --apps a,b                    app names or globs
   --databases shop,tenant_*     database names or globs
   --exclude-databases a,b       databases to leave out
@@ -328,6 +331,8 @@ const backupProfileFlagsHelp = `What a run takes:
                                 paths left out of the app archives, relative
                                 to the app; shop:storage/app/uploads for one
                                 app only (Cipi 5.13.0+, cipi/api 1.43+)
+  --buckets media,docs-*        buckets of Cipi Storage to keep, * for every
+                                one; none until named (Cipi 6.0.0+, cipi/api 1.63+)
 
 When:
   --every 30m|6h|1d             an interval — or
@@ -399,7 +404,7 @@ var backupProfileEditCmd = &cobra.Command{
 	Short:   "Change a backup profile",
 	Long: `Change a backup profile ("cipi backup profile edit" on the host): only
 the flags passed change. An empty exclusion list clears it
-(--exclude-databases "", --exclude-tables "" or --exclude-paths "").
+(--exclude-databases "", --exclude-tables "", --exclude-paths "" or --buckets "").
 
 ` + backupProfileFlagsHelp + `
 
@@ -693,6 +698,7 @@ func backupProfileBody(cmd *cobra.Command) map[string]interface{} {
 		"exclude-databases": "exclude_databases",
 		"exclude-tables":    "exclude_tables",
 		"exclude-paths":     "exclude_paths",
+		"buckets":           "buckets",
 		"dest":              "destinations",
 	} {
 		if flags.Changed(flag) {
@@ -717,12 +723,13 @@ func backupProfileBody(cmd *cobra.Command) map[string]interface{} {
 }
 
 func addBackupProfileFlags(cmd *cobra.Command) {
-	cmd.Flags().String("scope", "", "What a run takes: all, files or db")
+	cmd.Flags().String("scope", "", "What a run takes: all, files, db or storage (the buckets alone; Cipi 6.0.0+)")
 	cmd.Flags().StringSlice("apps", nil, "App names or globs (comma-separated)")
 	cmd.Flags().StringSlice("databases", nil, "Database names or globs, e.g. shop,tenant_*")
 	cmd.Flags().StringSlice("exclude-databases", nil, `Databases to leave out ("" clears the list on edit)`)
 	cmd.Flags().StringSlice("exclude-tables", nil, `db.table globs to leave out, e.g. "*.jobs" ("" clears the list on edit)`)
 	cmd.Flags().StringSlice("exclude-paths", nil, `Paths left out of the app archives, e.g. storage/app/uploads,*.mp4 or shop:public/media ("" clears the list on edit; Cipi 5.13.0+)`)
+	cmd.Flags().StringSlice("buckets", nil, `Buckets of Cipi Storage to keep, e.g. media,docs-* or * ("" clears the list on edit; Cipi 6.0.0+)`)
 	cmd.Flags().String("every", "", "Interval: 30m, 6h, 1d (or --cron)")
 	cmd.Flags().String("cron", "", `Five-field cron expression, e.g. "0 2 * * *" (or --every)`)
 	cmd.Flags().StringSlice("dest", nil, "Destinations: local, s3 or named ones (comma-separated)")
@@ -805,8 +812,11 @@ func printBackupStatus(data *backupStatusData) {
 		}
 		t.Flush()
 		for _, p := range data.Profiles {
-			if len(p.ExcludePaths) > 0 && p.Scope != "db" {
+			if len(p.ExcludePaths) > 0 && p.Scope != "db" && p.Scope != "storage" {
 				output.KeyValue(nil, p.Name+" leaves out", strings.Join(p.ExcludePaths, ", "))
+			}
+			if len(p.Buckets) > 0 && (p.Scope == "all" || p.Scope == "storage") {
+				output.KeyValue(nil, p.Name+" keeps the buckets", strings.Join(p.Buckets, ", "))
 			}
 		}
 		for _, p := range data.Profiles {
