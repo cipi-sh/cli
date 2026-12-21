@@ -51,7 +51,7 @@ Everything is in **English**: code, comments, messages, docs, commits, pull requ
 
 ## Rules of cipi-cli
 
-- Go 1.23. `go build`, `go vet ./...`, `go test ./...` and the build for every platform of a release must pass (CI runs them). Run `gofmt` on the files you touch: CI will check it once `cmd/www.go` is formatted.
+- Go 1.23. `go build`, `go vet ./...`, `go test ./...` and the build for every platform of a release must pass (CI runs them). Run `gofmt` on the files you touch: CI checks it. The release binaries are static (`CGO_ENABLED=0`).
 - Commands and flags are named as the core names them; a command that needs a newer API or core says which ("API 1.63+, Cipi 6.0+").
 - `CHANGELOG.md` keeps an `## [Unreleased]` section: every change adds its entry there. A release is a pull request that runs `python3 .github/scripts/changelog.py release`; on merge, `release.yml` tags `vX.Y.Z`, builds the binaries (Linux, macOS, Windows; amd64 and arm64) and attaches them to the GitHub release.
 - Never print a token; read it from the config or the environment.
