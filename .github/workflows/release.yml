@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Run workflow builds the tag it is given, with this file as the
           # branch it was started from has it, so an old tag can be rebuilt.
@@ -109,7 +109,7 @@ jobs:
           fi
 
       - if: steps.which.outputs.tag != ''
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
