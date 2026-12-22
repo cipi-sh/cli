@@ -1069,18 +1069,13 @@ Write operations (create, edit, delete, deploy, SSL, etc.) are asynchronous on t
 
 **How long it waits:** as long as the server lets the job run, and a minute more — two hours for `deploy` (the frontend build of a release alone has 30 minutes, and up to an hour where the app asks for it), ten minutes for every other command. A job the API stops there ends as failed and the CLI says why. If the wait itself is over first, the command says that the job is still running and how to pick it up again: `cipi-cli jobs wait <id>`, which waits for as long as a deploy may take. (Before, the CLI stopped after 120 polls — under nine minutes — and a deploy with a long build "timed out after polling" while it was still going.)
 
-## Releases
+## Changelog and releases
 
-Releases are automated via GitHub Actions. To publish a new version:
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md). A pull request that changes what cipi-cli does adds its entry under `## [Unreleased]`.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+A release is a pull request that runs `python3 .github/scripts/changelog.py release`: Unreleased becomes the new version's section, and the version follows from what it holds (Breaking or Removed: major; Added, Changed or Deprecated: minor; anything else: patch). When it is merged, the **Release** workflow tags `vX.Y.Z`, builds the binaries for Linux, macOS and Windows on amd64 and arm64 with their SHA-256 checksums, and publishes the GitHub release with the version's section as its notes. Nothing is pushed to `main`.
 
-Prefer tags with a `v` prefix (`v1.0.0`). The pipeline builds binaries for Linux (amd64/arm64) and macOS (amd64/arm64), generates SHA-256 checksums, and creates a GitHub Release with all artifacts attached.
-
-If a release is missing binaries, re-run the **Release** workflow manually from GitHub Actions (workflow dispatch) using the tag name.
+A `v` tag pushed by hand is built and released the same way. If a release is missing binaries, run the **Release** workflow from GitHub Actions with its tag.
 
 ### Manual cross-compilation
 

@@ -1,18 +1,47 @@
 name: Release
 
+# The binaries of cipi-cli on the GitHub release of their tag:
+# cipi-cli-<os>-<arch> for Linux, macOS and Windows (.exe) on amd64 and arm64,
+# and checksums.txt, which `cipi-cli update` checks a download against.
+#
+# Three ways in:
+#
+# - A push to main that brings a new version into CHANGELOG.md: the merge of a
+#   release pull request (`python3 .github/scripts/changelog.py release`). The
+#   tag v<version> is made on that commit by `gh release create`, with the
+#   version's section as the notes. A tag made with the workflow's token starts
+#   no other workflow, so the binaries are built in this same run. A version
+#   that was already in CHANGELOG.md before the push is never released by it,
+#   and nothing is ever pushed to main.
+# - A tag v* pushed by hand: built and released, with the tag's section of
+#   CHANGELOG.md as the notes when it has one, GitHub's generated notes
+#   otherwise. The paths filter below does not apply to tags: GitHub does not
+#   evaluate path filters for pushes of tags.
+# - Actions → Release → Run workflow, with a tag: the binaries of that tag are
+#   built again and replace those of its release (the release is created if
+#   there is none). For a release left without binaries.
+#
+# Only v tags start it, so that a stale tag like 1.0.8 does not become the
+# latest release. That is why the releases of 1.21, 1.22.0 and 1.23.0, whose
+# tags have no v, have no binaries.
 on:
   push:
-    tags:
-      # Only v-prefixed tags create releases (avoids stale tags like 1.0.8 becoming Latest).
-      - "v*"
+    branches: [main]
+    paths: [CHANGELOG.md]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build and publish (e.g. v1.0.0)"
+        description: "The tag to build and publish again (e.g. v1.32)"
         required: true
 
 permissions:
   contents: write
+
+# Two releases at once could both see a version without its tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -20,46 +49,114 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}
+          # Run workflow builds the tag it is given, with this file as the
+          # branch it was started from has it, so an old tag can be rebuilt.
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          # All of history and the tags: new-since reads CHANGELOG.md as it was
+          # before the push, and an existing tag must be seen to be left alone.
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.23"
-
-      - name: Set version from tag
+      - name: Which release
+        id: which
+        env:
+          BEFORE: ${{ github.event.before }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.tag }}" >> $GITHUB_ENV
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
           else
-            echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
+            # A push to main. Before is all zeros when the branch was just
+            # created: there is no earlier CHANGELOG.md to compare with.
+            v=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+              v="$(python3 .github/scripts/changelog.py new-since "$BEFORE")"
+            fi
+            # The prefix is tag_prefix of .github/release.json.
+            tag="${v:+v$v}"
+            if [ -z "$tag" ]; then
+              echo "No new version in CHANGELOG.md: nothing to release."
+            elif git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+              echo "${tag} is tagged already: nothing to do."
+              tag=""
+            fi
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: CHANGELOG.md is in order
+        if: steps.which.outputs.tag != '' && github.event_name == 'push' && github.ref_type == 'branch'
+        run: python3 .github/scripts/changelog.py check
+
+      - name: The notes
+        id: notes
+        if: steps.which.outputs.tag != ''
+        env:
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
+          # A tag older than CHANGELOG.md has neither the file nor the script:
+          # its release, if it has to be made, gets GitHub's generated notes.
+          if [ -f .github/scripts/changelog.py ] && python3 .github/scripts/changelog.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"; then
+            echo "from=changelog" >> "$GITHUB_OUTPUT"
+          else
+            echo "from=generated" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build all platforms
-        run: |
-          BUILD_TIME=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-          LDFLAGS="-s -w -X github.com/cipi-sh/cli/cmd.Version=${{ env.VERSION }} -X github.com/cipi-sh/cli/cmd.BuildTime=${BUILD_TIME}"
-          mkdir -p dist
-
-          GOOS=linux   GOARCH=amd64 go build -ldflags "${LDFLAGS}" -o dist/cipi-cli-linux-amd64 .
-          GOOS=linux   GOARCH=arm64 go build -ldflags "${LDFLAGS}" -o dist/cipi-cli-linux-arm64 .
-          GOOS=darwin  GOARCH=amd64 go build -ldflags "${LDFLAGS}" -o dist/cipi-cli-darwin-amd64 .
-          GOOS=darwin  GOARCH=arm64 go build -ldflags "${LDFLAGS}" -o dist/cipi-cli-darwin-arm64 .
-
-          cd dist && sha256sum * > checksums.txt
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - if: steps.which.outputs.tag != ''
+        uses: actions/setup-go@v5
         with:
-          tag_name: ${{ env.VERSION }}
-          generate_release_notes: true
-          make_latest: true
-          files: |
-            dist/cipi-cli-linux-amd64
-            dist/cipi-cli-linux-arm64
-            dist/cipi-cli-darwin-amd64
-            dist/cipi-cli-darwin-arm64
-            dist/checksums.txt
+          go-version-file: go.mod
+
+      - name: Build every target
+        if: steps.which.outputs.tag != ''
+        env:
+          TAG: ${{ steps.which.outputs.tag }}
+        run: |
+          # The version is the tag, v included: `cipi-cli version` prints it
+          # and `cipi-cli update` compares it with the releases'.
+          build_time="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          ldflags="-s -w -X github.com/cipi-sh/cli/cmd.Version=${TAG} -X github.com/cipi-sh/cli/cmd.BuildTime=${build_time}"
+          mkdir -p dist
+          # The same list as the cross job of ci.yml, which builds it on every
+          # pull request. `cipi-cli update` looks for cipi-cli-<os>-<arch>
+          # (.exe on Windows). CGO_ENABLED=0: static binaries everywhere; the
+          # native build of linux/amd64 linked glibc until 1.32.
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            ext=""
+            if [ "$os" = windows ]; then ext=".exe"; fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "dist/cipi-cli-${os}-${arch}${ext}" .
+          done
+          cd dist && sha256sum -- * > checksums.txt
+          cat checksums.txt
+
+      - name: Publish the release
+        if: steps.which.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.which.outputs.tag }}
+          NOTES_FROM: ${{ steps.notes.outputs.from }}
+        run: |
+          # A new release becomes Latest, GitHub's default for a published
+          # release. `cipi-cli update` does not read that flag: it takes the
+          # highest version among the releases.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          elif [ "$NOTES_FROM" = changelog ]; then
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$TAG" --generate-notes
+          fi
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
